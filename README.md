@@ -16,9 +16,43 @@ for the headless simulator.
 ./scripts/plot_experiment.sh outputs/my_dam_break
 ```
 
-Each output directory must be new. An unsuccessful numerical run retains its
+The launcher checks the build on each invocation; CMake recompiles only what
+changed. To skip that check when only changing JSON parameters:
+
+```bash
+./scripts/run_experiment.sh --no-build configs/dam_break.json outputs/another_run/
+```
+
+`--no-build` is accepted as the first argument by every shell script:
+
+```bash
+./scripts/view_live.sh --no-build configs/dam_break.json
+./scripts/view_experiment.sh --no-build outputs/my_dam_break
+./scripts/run_validation.sh --no-build
+./scripts/plot_experiment.sh --no-build outputs/my_dam_break
+```
+
+Validation still runs its tests and experiments; the flag skips compilation only.
+Plotting already does not compile C++, so its flag is a no-op. On `build.sh`, the
+flag skips the entire build command.
+
+Build once first, and rebuild after C++ changes before using `--no-build`.
+Trailing slashes are accepted. Each output directory must be new (even existing
+empty directories are refused). An unsuccessful numerical run retains its
 records and returns a nonzero exit code. Check `summary.json` before interpreting
 plots as successful results. Interrupted runs retain status `running`.
+
+At the end of a run, the terminal prints energy change, peak mean/maximum
+compression, final/peak all-particle RMS divergence, nonconverged-step counts,
+mean/maximum solver iterations, timestep range, maximum Courant number, wall
+crossings, and elapsed wall time. The same aggregates are stored in `summary.json`.
+Energy change is `100 * (E_final - E_initial) / abs(E_initial)`; negative means
+loss and positive means gain. If the initial energy magnitude is at most 1e-12 J,
+the percentage is reported as unavailable while the absolute change remains.
+Timestep and iteration statistics exclude the initial zero-step CSV row; peak
+field errors include it. If a step fails, final energy and divergence refer to the
+last recorded state. Wall time starts at recorder setup and includes output,
+but excludes building, simulation initialization, and the later source snapshot.
 
 The build script defaults to the existing Eigen checkout at
 `$HOME/spaces/libs/eigen`. Override it without editing source:

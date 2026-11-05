@@ -1,0 +1,156 @@
+"""Exercise real launcher output creation without a nested build."""
+import csv
+import json
+import math
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+
+def main():
+    binary = Path(sys.argv[1]).resolve()
+    root = Path(__file__).resolve().parents[1]
+    env = dict(os.environ, BUILD_DIR=str(binary.parent))
+    with tempfile.TemporaryDirectory(prefix="apple_workflow_") as temporary:
+        work = Path(temporary)
+        config = work / "scene.json"
+        config.write_text(json.dumps({
+            "scene": {"fluid_block": {"min": [0, 0], "max": [0.1, 0.1]}},
+            "sampling": {"particle_spacing": 0.025},
+            "fluid": {"gravity": [0, 0]},
+            "time": {"duration": 0.002},
+            "output": {"write_frames": False},
+        }))
+
+        def launch(scene, output):
+            return subprocess.run(
+                [str(root / "scripts/run_experiment.sh"), "--no-build", str(scene), str(output)],
+                cwd=work, env=env, text=True, capture_output=True,
+            )
+
+        # Relative path, missing parent, spaces, and repeated trailing separators.
+        run = work / "nested" / "new run"
+        result = launch(config, "nested/new run///")
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert json.loads((run / "summary.json").read_text())["status"] == "completed"
+        assert len((run / "diagnostics.csv").read_text().splitlines()) == 4
+        assert (run / "provenance.json").is_file()
+        assert (run / "source/src/simulation.cpp").is_file()
+        assert "Configuring done" not in result.stdout
+
+        def check_summary(directory, output):
+            summary = json.loads((directory / "summary.json").read_text())
+            with (directory / "diagnostics.csv").open() as stream:
+                rows = [{key: float(value) if value else None for key, value in row.items()}
+                        for row in csv.DictReader(stream)]
+            steps = [row for row in rows if row["step"] > 0]
+
+            def near(key, expected):
+                actual = summary[key]
+                assert math.isclose(actual, expected, rel_tol=1e-10, abs_tol=1e-12), (key, actual, expected)
+
+            near("initial_energy", rows[0]["total_energy"])
+            near("final_energy", rows[-1]["total_energy"])
+            near("final_energy_change", rows[-1]["energy_change"])
+            if abs(summary["initial_energy"]) <= 1e-12:
+                assert summary["final_energy_change_percent"] is None
+                assert "n/a (initial energy approximately zero)" in output
+            else:
+                percent = 100 * rows[-1]["energy_change"] / abs(rows[0]["total_energy"])
+                near("final_energy_change_percent", percent)
+                assert f"{percent:+.3f}%" in output
+            for field in ["compression_mean", "compression_max", "divergence_rms"]:
+                near("peak_" + field, max(row[field] for row in rows))
+            near("final_divergence_rms", rows[-1]["divergence_rms"])
+            near("max_courant_number", max(row["courant_number"] for row in rows))
+            assert summary["recorded_steps"] == len(steps)
+            assert summary["wall_seconds"] >= 0
+            assert "Experiment summary: " + summary["status"] in output
+            if steps:
+                near("min_dt", min(row["dt"] for row in steps))
+                near("max_dt", max(row["dt"] for row in steps))
+            else:
+                assert summary["min_dt"] is None and summary["max_dt"] is None
+                assert "n/a (no recorded steps)" in output
+            for solver in ["density", "divergence"]:
+                near("mean_" + solver + "_iterations",
+                     sum(row[solver + "_iterations"] for row in steps) / len(steps) if steps else 0)
+                near("max_" + solver + "_iterations",
+                     max((row[solver + "_iterations"] for row in steps), default=0))
+                near(solver + "_nonconverged_steps",
+                     sum(row[solver + "_converged"] == 0 for row in rows))
+            return summary
+
+        # Zero initial energy must produce n/a rather than divide by zero.
+        check_summary(run, result.stdout)
+
+        # A rejected rerun must leave every file unchanged, including provenance.
+        before = {p.relative_to(run): p.read_bytes() for p in run.rglob("*") if p.is_file()}
+        result = launch(config, str(run) + "/")
+        assert result.returncode != 0 and "Refusing to overwrite" in result.stderr
+        after = {p.relative_to(run): p.read_bytes() for p in run.rglob("*") if p.is_file()}
+        assert before == after
+
+        empty = work / "existing empty"
+        empty.mkdir()
+        assert launch(config, str(empty) + "/").returncode != 0
+        assert not list(empty.iterdir())
+
+        # Initialization failure must not leave a provenance-only output directory.
+        failed = work / "failed run"
+        result = launch(work / "missing.json", str(failed) + "/")
+        assert result.returncode != 0
+        assert not failed.exists()
+
+        # Also test the binary directly: the shell must not conceal a C++ path bug.
+        direct = work / "direct run"
+        result = subprocess.run([str(binary), str(config), str(direct) + "/"],
+                                capture_output=True, text=True)
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert (direct / "diagnostics.csv").is_file()
+        # Nonzero energy and changing timesteps: compare every aggregate to the CSV.
+        energy_config = json.loads(config.read_text())
+        energy_config["scene"] = {"fluid_block": {"min": [0.3, 0.3], "max": [0.4, 0.4]},
+                                  "initial_velocity": [0.2, 0.1]}
+        energy_config["fluid"]["gravity"] = [0, -9.81]
+        energy_config["time"] = {"duration": 0.0055, "adaptive": True}
+        config.write_text(json.dumps(energy_config))
+        energy_run = work / "energy run"
+        result = launch(config, energy_run)
+        assert result.returncode == 0, result.stdout + result.stderr
+        summary = check_summary(energy_run, result.stdout)
+        assert summary["final_energy_change_percent"] < 0
+        assert summary["min_dt"] < summary["max_dt"]
+
+        # An iteration-cap failure must remain visible in the terminal and exit status.
+        failing = json.loads(config.read_text())
+        failing["scene"] = {"fluid_block": {"min": [0, 0], "max": [0.25, 0.4]}}
+        failing["time"] = {"duration": 0.02}
+        failing["solver"] = {"max_iterations": 1, "min_density_iterations": 1,
+                             "min_divergence_iterations": 1,
+                             "density_tolerance": 1e-12, "divergence_tolerance": 1e-12}
+        config.write_text(json.dumps(failing))
+        capped_run = work / "capped run"
+        result = launch(config, capped_run)
+        assert result.returncode != 0
+        summary = check_summary(capped_run, result.stdout)
+        assert summary["status"] == "numerical_failure"
+        assert summary["density_nonconverged_steps"] + summary["divergence_nonconverged_steps"] > 0
+
+        # Failure before the first step still prints an honest partial summary.
+        early = json.loads(json.dumps(energy_config))
+        early["scene"]["initial_velocity"] = [1000, 0]
+        early["time"] = {"duration": 0.01, "adaptive": True, "min_dt": 0.0005}
+        config.write_text(json.dumps(early))
+        early_run = work / "early failure"
+        result = launch(config, early_run)
+        assert result.returncode != 0
+        summary = check_summary(early_run, result.stdout)
+        assert summary["status"] == "failed" and summary["recorded_steps"] == 0
+    print("Experiment launcher and trailing-slash regression checks passed")
+
+
+if __name__ == "__main__":
+    main()

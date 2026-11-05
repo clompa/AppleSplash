@@ -179,7 +179,7 @@ void dam_and_recording_test() {
                      ("apple_test_" +
                       std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     {
-        Recorder recorder(dir, sim);
+        Recorder recorder(std::filesystem::path(dir.string() + "/"), sim);
         recorder.record(sim);
         recorder.finish(sim);
         auto f = read_frame(dir / "frames/frame_000000.csv", sim.time());

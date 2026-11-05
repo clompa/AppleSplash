@@ -1,11 +1,31 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+build=true
+if [[ "${1:-}" == "--no-build" ]]; then build=false; shift; fi
+if [[ $# -gt 2 || "${1:-}" == --* ]]; then
+  echo "Usage: $0 [--no-build] [CONFIG.json] [NEW_OUTPUT_DIRECTORY]" >&2
+  exit 2
+fi
 config="${1:-$root/configs/dam_break.json}"
 run="${2:-$root/outputs/dam_break_$(date -u +%Y%m%dT%H%M%S)_$$}"
-if [[ -e "$run" ]]; then echo "Refusing to overwrite existing run: $run" >&2; exit 1; fi
-"$root/scripts/build.sh"
+# Check the same directory whether or not the caller includes a trailing slash.
+while [[ "$run" != / && "$run" == */ ]]; do run="${run%/}"; done
+if [[ -e "$run" || -L "$run" ]]; then
+  echo "Refusing to overwrite existing run: $run" >&2
+  exit 1
+fi
+if "$build"; then "$root/scripts/build.sh"; fi
+binary="${BUILD_DIR:-$root/build}/dam_break"
+if [[ ! -x "$binary" ]]; then
+  echo "Simulator not found: $binary. Run scripts/build.sh first." >&2
+  exit 1
+fi
 status=0
-"${BUILD_DIR:-$root/build}/dam_break" "$config" "$run" || status=$?
-if [[ -d "$run" ]]; then python3 "$root/scripts/provenance.py" "$run" "${BUILD_DIR:-$root/build}"; fi
+"$binary" "$config" "$run" || status=$?
+# Keep provenance for initialized runs, including numerical failures, but never
+# manufacture a run directory after configuration/recorder initialization fails.
+if [[ -f "$run/summary.json" ]]; then
+  python3 "$root/scripts/provenance.py" "$run" "${BUILD_DIR:-$root/build}"
+fi
 exit "$status"

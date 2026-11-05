@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+if [[ "${1:-}" == "--no-build" ]]; then exit 0; fi
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 build_dir="${BUILD_DIR:-$root/build}"
 eigen_root="${EIGEN_ROOT:-$HOME/spaces/libs/eigen}"

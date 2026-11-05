@@ -160,6 +160,10 @@ Frame read_frame(const std::filesystem::path &path, double time) {
 }
 Recorder::Recorder(const std::filesystem::path &directory, const Simulation &sim)
     : directory_(directory), initial_energy_(sim.kinetic_energy() + sim.potential_energy()) {
+    // A trailing separator gives path::parent_path() the run directory itself.
+    // Strip separators before creating parents, preserving root paths and symlinks.
+    while (directory_.has_relative_path() && directory_.filename().empty())
+        directory_ = directory_.parent_path();
     if (!directory_.parent_path().empty())
         std::filesystem::create_directories(directory_.parent_path());
     if (!std::filesystem::create_directory(directory_))
@@ -227,6 +231,24 @@ void Recorder::record(const Simulation &sim) {
     }
     diagnostics_ << '\n';
     diagnostics_.flush();
+    last_energy_ = j.at("total_energy").get<double>();
+    last_divergence_rms_ = j.at("divergence_rms").get<double>();
+    peak_compression_mean_ =
+        std::max(peak_compression_mean_, j.at("compression_mean").get<double>());
+    peak_compression_max_ = std::max(peak_compression_max_, j.at("compression_max").get<double>());
+    peak_divergence_rms_ = std::max(peak_divergence_rms_, j.at("divergence_rms").get<double>());
+    max_courant_number_ = std::max(max_courant_number_, j.at("courant_number").get<double>());
+    // The initial CSV row has dt=0 and no solver iterations; exclude it from step statistics.
+    if (sim.step_count() > 0) {
+        const auto &s = sim.stats();
+        min_dt_ = recorded_steps_ == 0 ? s.dt : std::min(min_dt_, s.dt);
+        max_dt_ = std::max(max_dt_, s.dt);
+        density_iteration_sum_ += s.density.iterations;
+        divergence_iteration_sum_ += s.divergence.iterations;
+        max_density_iterations_ = std::max(max_density_iterations_, s.density.iterations);
+        max_divergence_iterations_ = std::max(max_divergence_iterations_, s.divergence.iterations);
+        ++recorded_steps_;
+    }
     if (!sim.stats().density.converged)
         ++density_failures_;
     if (!sim.stats().divergence.converged)
@@ -241,24 +263,91 @@ void Recorder::record(const Simulation &sim) {
                       sim.config().frame_interval;
     }
 }
-void Recorder::finish(const Simulation &sim, const std::string &error) {
+Json Recorder::finish(const Simulation &sim, const std::string &error) {
+    // A failed step may leave non-finite particle state; summarize the last CSV sample.
+    const double final_energy = last_energy_;
+    const double energy_change = final_energy - initial_energy_;
+    // Relative change is meaningless when the initial total energy is near zero.
+    const bool has_energy_reference = std::abs(initial_energy_) > 1e-12;
+    const double wall_seconds =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - start_).count();
     const bool valid = error.empty() && sim.finished() && density_failures_ == 0 &&
                        divergence_failures_ == 0 && wall_failures_ == 0;
-    Json j = {
-        {"status", !error.empty() ? "failed"
-                   : valid        ? "completed"
-                                  : "numerical_failure"},
-        {"error", error},
-        {"time", sim.time()},
-        {"steps", sim.step_count()},
-        {"density_nonconverged_steps", density_failures_},
-        {"divergence_nonconverged_steps", divergence_failures_},
-        {"wall_penetration_steps", wall_failures_},
-        {"max_wall_penetration", max_wall_penetration_},
-        {"wall_corrections", 0},
-        {"final_energy_change", sim.kinetic_energy() + sim.potential_energy() - initial_energy_}};
+    Json j = {{"status", !error.empty() ? "failed"
+                         : valid        ? "completed"
+                                        : "numerical_failure"},
+              {"error", error},
+              {"time", sim.time()},
+              {"steps", sim.step_count()},
+              {"density_nonconverged_steps", density_failures_},
+              {"divergence_nonconverged_steps", divergence_failures_},
+              {"wall_penetration_steps", wall_failures_},
+              {"max_wall_penetration", max_wall_penetration_},
+              {"wall_corrections", 0},
+              {"initial_energy", initial_energy_},
+              {"final_energy", final_energy},
+              {"final_energy_change", energy_change},
+              {"final_energy_change_percent",
+               has_energy_reference ? Json(100.0 * energy_change / std::abs(initial_energy_))
+                                    : Json(nullptr)},
+              {"particle_count", sim.particles().position.size()},
+              {"wall_seconds", wall_seconds},
+              {"peak_compression_mean", peak_compression_mean_},
+              {"peak_compression_max", peak_compression_max_},
+              {"final_divergence_rms", last_divergence_rms_},
+              {"peak_divergence_rms", peak_divergence_rms_},
+              {"max_courant_number", max_courant_number_},
+              {"recorded_steps", recorded_steps_},
+              {"min_dt", recorded_steps_ ? Json(min_dt_) : Json(nullptr)},
+              {"max_dt", recorded_steps_ ? Json(max_dt_) : Json(nullptr)},
+              {"mean_density_iterations",
+               recorded_steps_ ? density_iteration_sum_ / recorded_steps_ : 0.0},
+              {"mean_divergence_iterations",
+               recorded_steps_ ? divergence_iteration_sum_ / recorded_steps_ : 0.0},
+              {"max_density_iterations", max_density_iterations_},
+              {"max_divergence_iterations", max_divergence_iterations_}};
     std::ofstream out(directory_ / "summary.json");
     out.exceptions(std::ios::failbit | std::ios::badbit);
     out << j.dump(2) << '\n';
+    return j;
+}
+
+void print_run_summary(std::ostream &out, const Json &s) {
+    std::ostringstream text;
+    text << std::fixed << std::setprecision(3);
+    text << "\nExperiment summary: " << s.at("status").get<std::string>() << '\n';
+    text << "  Simulated: " << s.at("time").get<double>() << " s | steps: " << s.at("steps")
+         << " | particles: " << s.at("particle_count")
+         << " | wall time: " << s.at("wall_seconds").get<double>() << " s\n";
+    text << "  Energy change: ";
+    if (s.at("final_energy_change_percent").is_null())
+        text << "n/a (initial energy approximately zero)";
+    else
+        text << std::showpos << s.at("final_energy_change_percent").get<double>() << "%"
+             << std::noshowpos;
+    text << " (" << std::showpos << s.at("final_energy_change").get<double>() << std::noshowpos
+         << " J; initial: " << s.at("initial_energy").get<double>() << " J)\n";
+    text << std::setprecision(4) << "  Peak compression: mean "
+         << 100.0 * s.at("peak_compression_mean").get<double>() << "% | max "
+         << 100.0 * s.at("peak_compression_max").get<double>() << "%\n";
+    text << "  Divergence RMS: final " << s.at("final_divergence_rms").get<double>() << " | peak "
+         << s.at("peak_divergence_rms").get<double>() << " 1/s\n";
+    text << "  Nonconverged steps: density " << s.at("density_nonconverged_steps")
+         << " | divergence " << s.at("divergence_nonconverged_steps") << '\n';
+    text << std::setprecision(1) << "  Iterations (mean / max): density "
+         << s.at("mean_density_iterations").get<double>() << " / " << s.at("max_density_iterations")
+         << " | divergence " << s.at("mean_divergence_iterations").get<double>() << " / "
+         << s.at("max_divergence_iterations") << '\n';
+    text << "  Timestep min / max: ";
+    if (s.at("min_dt").is_null())
+        text << "n/a (no recorded steps)\n";
+    else
+        text << std::scientific << std::setprecision(3) << s.at("min_dt").get<double>() << " / "
+             << s.at("max_dt").get<double>() << " s\n";
+    text << std::defaultfloat << std::setprecision(4)
+         << "  Max Courant number: " << s.at("max_courant_number").get<double>() << '\n';
+    text << "  Wall-crossing steps: " << s.at("wall_penetration_steps")
+         << " | max depth: " << s.at("max_wall_penetration").get<double>() << " m\n";
+    out << text.str();
 }
 } // namespace apple
