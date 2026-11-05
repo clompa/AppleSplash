@@ -1,0 +1,167 @@
+# Splash & Float: first 2D DFSPH implementation
+
+A readable, single-threaded C++17 dam-break simulator using Eigen. The numerical
+solver, experiment recorder, and optional Polyscope viewer are separate. This is
+an educational baseline, not an experimentally validated water solver.
+
+## Build and run
+
+Requirements: CMake 3.18+, a C++17 compiler, Eigen, and network access on the first
+build to obtain the pinned nlohmann/json header. No graphics libraries are needed
+for the headless simulator.
+
+```bash
+./scripts/build.sh
+./scripts/run_experiment.sh configs/dam_break.json outputs/my_dam_break
+./scripts/plot_experiment.sh outputs/my_dam_break
+```
+
+Each output directory must be new. An unsuccessful numerical run retains its
+records and returns a nonzero exit code. Check `summary.json` before interpreting
+plots as successful results. Interrupted runs retain status `running`.
+
+The build script defaults to the existing Eigen checkout at
+`$HOME/spaces/libs/eigen`. Override it without editing source:
+
+```bash
+EIGEN_ROOT=/path/to/eigen ./scripts/build.sh
+# Or configure CMake directly (Eigen source trees need no installation):
+cmake -S . -B build -DEIGEN_ROOT=/path/to/eigen -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel 2
+./build/dam_break configs/dam_break.json outputs/manual_run
+```
+
+Without `EIGEN_ROOT`, direct CMake uses an installed `Eigen3` package. An explicitly
+supplied root takes precedence over the system installation. The Eigen checkout
+is never modified. The JSON header is v3.11.3 with a verified SHA256; for offline
+builds set `-DJSON_INCLUDE_DIR=/path/containing/nlohmann`. Use separate build trees
+when switching compilers or dependency roots.
+
+Python is for analysis only. `uv.lock` pins NumPy and Matplotlib; plotting and
+validation scripts use `uv run --locked`, creating `.venv` and a workspace-local
+cache on demand. You can also run `uv sync --locked` yourself.
+
+## Polyscope
+
+```bash
+# Interactive simulation: starts paused, with play / single step / reset.
+./scripts/view_live.sh configs/dam_break.json
+# Inspect a headless experiment without rerunning its physics.
+./scripts/view_experiment.sh outputs/my_dam_break
+```
+
+These scripts build into `build-viewer`, keeping graphics dependencies out of the
+headless build. Polyscope v2.6.1 and its submodules are fetched automatically.
+An existing checkout can be supplied with `-DPOLYSCOPE_ROOT=/path/to/polyscope`:
+
+```bash
+BUILD_DIR=build-viewer ./scripts/build.sh -DAPPLE_BUILD_VIEWER=ON \
+  -DPOLYSCOPE_ROOT=/path/to/polyscope
+./build-viewer/dam_viewer --live configs/dam_break.json
+./build-viewer/dam_viewer --replay outputs/my_dam_break
+```
+
+Polyscope requires a working OpenGL display and platform window-system development
+headers. On Ubuntu the upstream docs recommend `xorg-dev libglu1-mesa-dev
+freeglut3-dev mesa-common-dev`. See [upstream build instructions](https://polyscope.run/building/).
+
+The planar view shows particles and finite tank walls. Expand the water structure
+to color by relative density error, speed, divergence, or neighbor count, and to
+show velocity arrows. Boundary samples can be enabled separately. Dot radius is
+visual only. The initial camera frames the tank consistently; zoom/pan to inspect
+escaped droplets. Live simulation uses the configured numerical timestep; “steps per
+refresh” controls display speed. Live runs are **not recorded**: use the headless
+runner for reproducible experiments and replay the saved frames. Replay advances
+one saved frame per display refresh; it is not a real-time movie player.
+
+## Configuration
+
+Edit `configs/dam_break.json`. Missing parameters use defaults, unknown keys are
+errors, and each run saves a fully resolved configuration that can be rerun.
+
+- `scene`: tank and initial fluid-block bounds; initial velocity.
+- `fluid`: rest density [kg/m³], slice depth [m], and gravity [m/s²].
+- `sampling`: particle spacing [m]; optional expected count as an assertion.
+- `kernel`: `cubic_spline_2d` and full support radius [m], defaulting to four spacings.
+- `solver`: relative density/divergence tolerances, Jacobi relaxation, iteration
+  limits, and support criteria. Only DFSPH is currently implemented.
+- `time`: duration, initial/min/max timestep [s], adaptive flag, and CFL factor.
+- `output`: particle-frame interval [s] and frame enable flag. Diagnostics are
+  recorded at every step, including the initial state.
+
+The block is sampled at cell centers, half a spacing from its lower bounds. Counts
+along each axis are `floor(block_length / spacing)`; any unmatched remainder is
+left unfilled. Particle area is spacing², and mass is rest density × area × slice
+depth. The example scene has 3,000 particles and enables adaptive timestepping. The kernel support radius is distinct
+from both spacing and display radius; smoothing length is half the support radius.
+
+Solver tolerances are **fractions, not percentages**. Density stopping measures the
+mean positive predicted relative density error. Divergence stopping measures mean
+positive `dt * density_rate / rest_density` over eligible particles. These are not
+maximum-error guarantees or bounds on expansion. Maximum residuals and actual
+post-advection density are recorded independently. Sparse particles with fewer
+than six other fluid neighbors are excluded from divergence projection by default;
+the exclusion count and uncensored divergence remain available.
+
+Fixed mode uses `initial_dt` (shortening only the final step). Adaptive mode bounds
+step growth, velocity displacement, and gravity acceleration; it stops if a
+stability bound needs a step below `min_dt`. A shortened final step may be below
+`min_dt`. CFL is a heuristic, not a guarantee of stability; `courant_number` records
+the actual final-speed displacement ratio for both modes.
+
+## Records and analysis
+
+A run contains `config.json`, `metadata.json`, `summary.json`, `diagnostics.csv`,
+`frames.csv`, and sampled particle CSVs. The shell runner also saves a source
+snapshot and `provenance.json` with source/binary SHA256 hashes, compiler/build
+settings, and the Eigen commit. The snapshot is collected after the run; avoid
+editing source while an experiment is running. Direct binary runs do not capture
+the source snapshot. Dependencies are referenced, not copied into every run.
+
+Recorded quantities include energies, signed/absolute density error, positive
+compression, divergence, density rate, bulk-only statistics, solver residuals and
+iteration counts, timestep, mass, momentum, center of mass, wall contact impulses,
+contact energy changes, and runtime. Empty bulk populations produce blank values,
+not fabricated zeros. Frames contain stable IDs, positions, velocities, densities,
+divergence, support estimates, and neighbor counts.
+
+```bash
+# Compare experiments using their physical timestamps (separate panels per run).
+./scripts/plot_experiment.sh outputs/run_a outputs/run_b --out outputs/comparison
+./scripts/run_validation.sh
+# Optional longer repeat of the same validation cases:
+./scripts/run_validation.sh --duration 1.0
+```
+
+The validation suite runs a static tank and coarse, half-timestep, finer-spacing,
+and adaptive dam breaks. It writes numerical results and plots, and fails on
+nonconvergence, detected wall crossing, excessive compression/energy growth, or
+large hydrostatic kinetic energy. Center-of-mass differences are reported rather
+than presented as proof of convergence. The default suite lasts 0.5 s and does
+not exercise every later impact or spill event.
+
+## Physical assumptions and limitations
+
+- Unit-depth 2D slice by default; no air, viscosity, surface tension, or rigid bodies.
+- Compression-only pressure: the method does not try to force the free surface to
+  rest density or suppress all expansion. Low surface density is not by itself a
+  failure. “Bulk” is a support-based diagnostic heuristic, not an exact surface detector.
+- Thick, regular boundary samples use spacing-based area quadrature, **not**
+  Akinci surface-volume normalization. Stationary boundary terms enter both DFSPH
+  projections consistently.
+- Frictionless, zero-restitution wall contact constrains normal velocity inside
+  the iterative solves. It is separate from SPH pressure and logged explicitly;
+  positions are never clipped. Contact is dissipative. Finite wall segments permit
+  particles to spill over the open top; particles are not removed. Exterior flow
+  around the sampled wall thickness is not validated in this baseline.
+- `wall_penetration_max` means depth beyond a finite wall during a detected swept
+  crossing, not distance outside the tank. `mass_outside_tank` records escaped
+  fluid separately. Total mass remains fixed even after spill.
+- DFSPH and integration can dissipate energy without physical viscosity. Projection
+  energy changes include any interleaved contact work; `contact_delta_ke` is a
+  subset, so do not add it to those changes a second time. Contact counts measure
+  projection applications, not unique physical collisions. Momentum of the fluid
+  alone is not conserved under gravity or wall forces.
+
+See [the numerical-method note](docs/numerics.md) for formulas and
+[validation observations](docs/validation.md) for measured results.

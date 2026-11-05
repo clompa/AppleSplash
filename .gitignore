@@ -1,0 +1,9 @@
+/build*/
+/outputs/
+/.venv/
+/.cache/
+__pycache__/
+*.pyc
+/polyscope.ini
+/imgui.ini
+/clompa_files

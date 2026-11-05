@@ -1,0 +1,276 @@
+#include "output.h"
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <iostream>
+#include <random>
+#include <stdexcept>
+
+using namespace apple;
+namespace {
+void check(bool condition, const std::string &message) {
+    if (!condition)
+        throw std::runtime_error(message);
+}
+void near(double actual, double expected, double tolerance, const std::string &message) {
+    check(std::abs(actual - expected) <= tolerance,
+          message + ": actual=" + std::to_string(actual) + " expected=" + std::to_string(expected));
+}
+Config small() {
+    Config c;
+    c.spacing = 0.025;
+    c.support_radius = 0.1;
+    c.tank = {{0, 0}, {1, 1}};
+    c.block = {{0, 0}, {0.25, 0.4}};
+    c.duration = 0.1;
+    return c;
+}
+void kernel_test() {
+    CubicSpline2D k(0.12);
+    double integral = 0.0;
+    const int bins = 10000;
+    const double dr = k.radius() / bins;
+    for (int i = 0; i < bins; ++i) {
+        const double r = (i + 0.5) * dr;
+        integral += 2 * std::acos(-1.0) * r * k.value(r) * dr;
+    }
+    near(integral, 1.0, 1e-7, "2D kernel integrates to one");
+    near(k.value(k.radius()), 0.0, 0.0, "compact support");
+    near(k.gradient(Vec2::Zero()).norm(), 0.0, 0.0, "finite self gradient");
+    for (const Vec2 x : {Vec2(0.01, 0.02), Vec2(0.07, -0.04)}) {
+        Vec2 numerical;
+        for (int axis = 0; axis < 2; ++axis) {
+            Vec2 d = Vec2::Zero();
+            d[axis] = 1e-7;
+            numerical[axis] = (k.value((x + d).norm()) - k.value((x - d).norm())) / (2e-7);
+        }
+        near((numerical - k.gradient(x)).norm(), 0.0, 1e-5, "kernel gradient finite difference");
+        near((k.gradient(x) + k.gradient(-x)).norm(), 0.0, 1e-12, "gradient antisymmetry");
+    }
+}
+void neighbors_test() {
+    std::mt19937 random(42);
+    std::uniform_real_distribution<double> uniform(-0.5, 0.5);
+    Positions x;
+    for (int i = 0; i < 150; ++i)
+        x.emplace_back(uniform(random), uniform(random));
+    x.push_back({0.0, 0.0});
+    x.push_back({0.1, 0.0});
+    NeighborGrid grid(0.1);
+    grid.build(x);
+    for (const auto &p : x) {
+        auto actual = grid.query(p, x);
+        std::sort(actual.begin(), actual.end());
+        std::vector<std::size_t> expected;
+        for (std::size_t j = 0; j < x.size(); ++j)
+            if ((p - x[j]).squaredNorm() < 0.1 * 0.1)
+                expected.push_back(j);
+        check(actual == expected, "grid matches brute force including negative cells");
+    }
+}
+void config_test() {
+    Config c = small();
+    const auto loaded = Config::parse(c.json());
+    check(loaded.nx() * loaded.ny() == 160, "derived lattice count");
+    near(loaded.mass() * 160, c.rest_density * 0.25 * 0.4, 1e-10, "slice mass");
+    auto reject = [](const Json &j) {
+        bool rejected = false;
+        try {
+            Config::parse(j);
+        } catch (const std::exception &) {
+            rejected = true;
+        }
+        check(rejected, "invalid config rejected");
+    };
+    auto j = c.json();
+    j["solver"]["densitty_tolerance"] = 0.1;
+    reject(j);
+    j = c.json();
+    j["sampling"]["expected_particle_count"] = 1;
+    reject(j);
+    j = c.json();
+    j["sampling"]["particle_spacing"] = 0;
+    reject(j);
+    j = c.json();
+    j["time"]["min_dt"] = 0.1;
+    reject(j);
+}
+void initial_wall_density_test() {
+    Simulation sim(small());
+    for (std::size_t i = 0; i < sim.particles().position.size(); ++i) {
+        const auto &x = sim.particles().position[i];
+        if (x.x() < 0.15 && x.y() < 0.25)
+            near(sim.particles().density_ratio[i], 1.0, 1e-3,
+                 "wall lattice does not create startup overpressure");
+    }
+}
+void freefall_test() {
+    auto c = small();
+    c.block = {{0.3, 0.4}, {0.55, 0.65}};
+    c.duration = 0.01;
+    c.initial_velocity = {0.2, 0.1};
+    Simulation sim(c);
+    const Positions initial = sim.particles().position;
+    while (!sim.finished())
+        sim.step();
+    const double t = sim.time(), dt = c.initial_dt;
+    for (std::size_t i = 0; i < initial.size(); ++i) {
+        near((sim.particles().velocity[i] - (c.initial_velocity + t * c.gravity)).norm(), 0.0,
+             1e-10, "uniform free-fall velocity");
+        const Vec2 expected = initial[i] + t * c.initial_velocity + 0.5 * t * (t + dt) * c.gravity;
+        near((sim.particles().position[i] - expected).norm(), 0.0, 1e-10,
+             "semi-implicit free-fall position");
+        near(sim.particles().divergence[i], 0.0, 1e-9, "uniform translation has zero divergence");
+    }
+}
+void projection_test() {
+    auto c = small();
+    c.block = {{0.3, 0.3}, {0.7, 0.7}};
+    c.gravity.setZero();
+    c.max_iterations = 300;
+    Simulation sim(c);
+    Vec2 momentum_before = Vec2::Zero();
+    for (std::size_t i = 0; i < sim.particles().position.size(); ++i) {
+        sim.particles().velocity[i] = -2.0 * (sim.particles().position[i] - Vec2(0.5, 0.5));
+        momentum_before += sim.particles().velocity[i];
+    }
+    auto d = sim.project_divergence(c.initial_dt);
+    check(d.initial_mean > c.divergence_tolerance * 10, "compression test starts nontrivially");
+    check(d.converged && d.final_mean < d.initial_mean * 0.1,
+          "divergence projection reduces compression");
+    Vec2 momentum_after = Vec2::Zero();
+    for (const auto &v : sim.particles().velocity)
+        momentum_after += v;
+    near((momentum_after - momentum_before).norm(), 0.0, 1e-10,
+         "fluid pair corrections conserve momentum");
+    Simulation density_sim(c);
+    for (auto &x : density_sim.particles().position)
+        x = Vec2(0.5, 0.5) + 0.98 * (x - Vec2(0.5, 0.5));
+    density_sim.refresh_geometry();
+    auto s = density_sim.project_density(c.initial_dt);
+    check(s.initial_mean > c.density_tolerance, "density test starts compressed");
+    check(s.converged && s.final_mean < s.initial_mean * 0.1,
+          "density projection reduces predicted compression");
+    c.max_iterations = 1;
+    c.min_density_iterations = 1;
+    c.min_divergence_iterations = 1;
+    Simulation limited(c);
+    for (std::size_t i = 0; i < limited.particles().position.size(); ++i)
+        limited.particles().velocity[i] = -2.0 * (limited.particles().position[i] - Vec2(0.5, 0.5));
+    const auto capped = limited.project_divergence(c.initial_dt);
+    check(!capped.converged && capped.iterations == 1,
+          "iteration cap reports failure instead of claiming convergence");
+}
+void dam_and_recording_test() {
+    auto c = small();
+    c.duration = 0.2;
+    Simulation sim(c);
+    double max_penetration = 0.0;
+    while (!sim.finished()) {
+        sim.step();
+        check(sim.stats().density.converged && sim.stats().divergence.converged,
+              "dam projections converge");
+        max_penetration = std::max(max_penetration,
+                                   diagnostics(sim, 0.0).at("wall_penetration_max").get<double>());
+    }
+    near(max_penetration, 0.0, 1e-12,
+         "wall constraints prevent penetration without position clipping");
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("apple_test_" +
+                      std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    {
+        Recorder recorder(dir, sim);
+        recorder.record(sim);
+        recorder.finish(sim);
+        auto f = read_frame(dir / "frames/frame_000000.csv", sim.time());
+        check(f.position.size() == sim.particles().position.size(), "frame round trip count");
+        near((f.position[0] - sim.particles().position[0]).norm(), 0.0, 1e-14,
+             "frame round trip precision");
+        bool rejected = false;
+        try {
+            Recorder duplicate(dir, sim);
+        } catch (const std::exception &) {
+            rejected = true;
+        }
+        check(rejected, "refuse overwriting an existing run");
+    }
+    std::filesystem::remove_all(dir);
+}
+void finite_wall_test() {
+    auto c = small();
+    c.tank = {{0, 0}, {1, 1}};
+    c.block = {{0.9, 0.8}, {0.95, 0.85}};
+    c.gravity.setZero();
+    c.initial_dt = 0.001;
+    c.min_divergence_neighbors = 100;
+    Simulation spill(c);
+    for (auto &x : spill.particles().position)
+        x.y() += 0.3;
+    for (auto &v : spill.particles().velocity)
+        v = {100, 0};
+    spill.refresh_geometry();
+    spill.step();
+    check(spill.particles().position[0].x() > 1.0, "above-rim particles can leave the tank");
+    near(spill.stats().wall_crossing_depth, 0.0, 1e-12, "spilling is not wall penetration");
+    Simulation hit(c);
+    for (auto &v : hit.particles().velocity)
+        v = {100, 0};
+    hit.refresh_geometry();
+    hit.step();
+    for (const auto &x : hit.particles().position)
+        check(x.x() <= 1.0 + 1e-12, "finite wall stops crossing below rim");
+}
+void roundoff_contact_test() {
+    auto c = small();
+    c.block = {{0.5, 0.5}, {0.525, 0.525}};
+    c.gravity.setZero();
+    Simulation sim(c);
+    sim.particles().position[0] = {0.5, -1e-12};
+    sim.particles().velocity[0] = {0.0, -0.1};
+    sim.refresh_geometry();
+    sim.step();
+    near(sim.particles().position[0].y(), -1e-12, 1e-14,
+         "roundoff just outside wall cannot bypass inward velocity constraint");
+    check(sim.stats().wall_contacts > 0, "roundoff contact impulse is recorded");
+}
+void adaptive_test() {
+    auto c = small();
+    c.adaptive = true;
+    c.duration = 0.05;
+    Simulation sim(c);
+    while (!sim.finished()) {
+        sim.step();
+        check(sim.stats().dt <= c.max_dt + 1e-12, "adaptive timestep upper bound");
+    }
+    near(sim.time(), c.duration, 1e-12, "adaptive reaches requested final time");
+    c.initial_velocity = {10000, 0};
+    c.min_dt = 1e-4;
+    Simulation unstable(c);
+    bool rejected = false;
+    try {
+        unstable.step();
+    } catch (const std::exception &) {
+        rejected = true;
+    }
+    check(rejected, "adaptive refuses stability bound below minimum");
+}
+} // namespace
+int main() {
+    try {
+        kernel_test();
+        neighbors_test();
+        config_test();
+        initial_wall_density_test();
+        freefall_test();
+        projection_test();
+        dam_and_recording_test();
+        finite_wall_test();
+        roundoff_contact_test();
+        adaptive_test();
+        std::cout << "All physics/configuration/recording checks passed\n";
+        return 0;
+    } catch (const std::exception &e) {
+        std::cerr << "FAIL: " << e.what() << '\n';
+        return 1;
+    }
+}
