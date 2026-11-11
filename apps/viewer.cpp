@@ -9,6 +9,10 @@
 #include <sstream>
 
 namespace {
+
+/**
+ * @brief Register one point-cloud frame and its scalar/vector inspection fields.
+ */
 void display(const apple::Frame &f, double spacing) {
     auto *cloud = polyscope::registerPointCloud2D("water", f.position);
     cloud->setPointRadius(0.45 * spacing, false);
@@ -19,6 +23,10 @@ void display(const apple::Frame &f, double spacing) {
     cloud->addScalarQuantity("fluid neighbors", f.neighbors);
     cloud->addVectorQuantity2D("velocity [m/s]", f.velocity);
 }
+
+/**
+ * @brief Draw the open tank and optionally show its stationary boundary samples.
+ */
 void tank(const apple::Simulation &sim) {
     const auto &c = sim.config();
     auto *walls = polyscope::registerPointCloud2D("boundary samples", sim.boundaries().position);
@@ -31,6 +39,11 @@ void tank(const apple::Simulation &sim) {
     polyscope::registerCurveNetwork2D("tank", points, edges)->setRadius(0.15 * c.spacing, false);
 }
 } // namespace
+
+/**
+ * @brief Inspect live simulation or saved frames without coupling the numerical timestep to
+ * rendering.
+ */
 int main(int argc, char **argv) {
     if (argc < 3) {
         std::cerr << "Usage: dam_viewer --live CONFIG | --replay RUN | --smoke CONFIG [PNG] | "
@@ -47,6 +60,8 @@ int main(int argc, char **argv) {
         const auto c = apple::Config::load(replay ? input / "config.json" : input);
         auto sim = std::make_unique<apple::Simulation>(c);
         std::vector<std::pair<double, std::filesystem::path>> frames;
+
+        // Replay reads the saved physical timestamps instead of advancing the solver.
         if (replay) {
             std::ifstream in(input / "frames.csv");
             std::string line;
@@ -61,6 +76,8 @@ int main(int argc, char **argv) {
             if (frames.empty())
                 throw std::runtime_error("No recorded frames; enable write_frames in config");
         }
+
+        // Initialize the rendering backend and a stable tank-centered planar view.
         polyscope::options::programName = "Splash & Float — 2D DFSPH";
         polyscope::options::usePrefsFile = false;
         polyscope::init(mode == "--mock-smoke" ? "openGL_mock" : smoke ? "openGL3_egl" : "");
@@ -81,6 +98,8 @@ int main(int argc, char **argv) {
         display(current, c.spacing);
         polyscope::view::resetCameraToHomeView();
         const double initial_energy = sim->kinetic_energy() + sim->potential_energy();
+
+        // GUI events select a frame or advance an explicit number of simulation steps.
         polyscope::state::userCallback = [&]() {
             ImGui::Text("%s | t = %.6f s", replay ? "Recorded replay" : "Live (not recorded)",
                         current.time);
@@ -139,6 +158,8 @@ int main(int argc, char **argv) {
                 display(current, c.spacing);
             }
         };
+
+        // Smoke mode renders a few frames; normal mode enters the interactive event loop.
         if (smoke) {
             if (!replay) {
                 sim->step();

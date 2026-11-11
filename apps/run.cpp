@@ -2,6 +2,9 @@
 #include <iostream>
 #include <memory>
 
+/**
+ * @brief Run a configured headless experiment and return nonzero on recorded failure.
+ */
 int main(int argc, char **argv) {
     if (argc != 3) {
         std::cerr << "Usage: dam_break CONFIG.json NEW_OUTPUT_DIRECTORY\n";
@@ -10,9 +13,12 @@ int main(int argc, char **argv) {
     std::unique_ptr<apple::Simulation> sim;
     std::unique_ptr<apple::Recorder> recorder;
     try {
+        // Load and initialize before creating the new output directory.
         sim = std::make_unique<apple::Simulation>(apple::Config::load(argv[1]));
         recorder = std::make_unique<apple::Recorder>(argv[2], *sim);
         recorder->record(*sim);
+
+        // Advance physics independently of visualization, recording every completed step.
         while (!sim->finished()) {
             sim->step();
             recorder->record(*sim);
@@ -22,6 +28,8 @@ int main(int argc, char **argv) {
                           << " iterations=" << sim->stats().density.iterations << '/'
                           << sim->stats().divergence.iterations << '\n';
         }
+
+        // Persist and display the same final status and aggregate measurements.
         const auto summary = recorder->finish(*sim);
         apple::print_run_summary(std::cout, summary);
         std::cout << "Recorded " << argv[2] << '\n';

@@ -6,26 +6,70 @@
 #include <iosfwd>
 
 namespace apple {
+
+/**
+ * @brief Aggregate the current particle state and step statistics into CSV-compatible scalars.
+ * Energy is for the configured slice; relative density errors are fractions. Empty bulk
+ * statistics are null. Throws on non-finite diagnostic state.
+ */
 Json diagnostics(const Simulation &sim, double initial_energy);
+
+/**
+ * @brief Format finish() output for the terminal without changing the caller's stream settings.
+ */
 void print_run_summary(std::ostream &out, const Json &summary);
+
+/**
+ * @brief Viewer snapshot with positions, velocities, and per-particle display fields.
+ */
 struct Frame {
     Positions position, velocity;
     std::vector<double> density_error, divergence, speed, neighbors;
     double time = 0.0;
 };
+
+/**
+ * @brief Copy current simulation fields into a viewer snapshot.
+ */
 Frame current_frame(const Simulation &sim);
+
+/**
+ * @brief Read a recorded particle CSV, checking row layout and stable sequential IDs.
+ * The timestamp is supplied by the separate frame index.
+ */
 Frame read_frame(const std::filesystem::path &path, double time);
+
+/**
+ * @brief Save one experiment and accumulate its end-of-run diagnostics.
+ * Owns a new output directory; never overwrites an existing run. record() is intended
+ * to be called once initially and once per completed timestep.
+ */
 class Recorder {
   public:
+    /**
+     * @brief Create streams and write the resolved config, build metadata, and running status.
+     */
     Recorder(const std::filesystem::path &directory, const Simulation &sim);
+
+    /**
+     * @brief Append one diagnostic sample, update aggregates, and save a frame if due.
+     */
     void record(const Simulation &sim);
+
+    /**
+     * @brief Write and return the final summary, retaining numerical failure flags.
+     * If a step failed, energy and divergence use the last successfully recorded sample.
+     */
     Json finish(const Simulation &sim, const std::string &error = "");
 
   private:
+    // Output ownership and the last successfully recorded energy reference.
     std::filesystem::path directory_;
     std::ofstream diagnostics_, frames_;
     double initial_energy_, last_energy_ = initial_energy_, last_divergence_rms_ = 0.0;
     double next_frame_ = 0.0;
+
+    // Failure counts, extrema, and step-only aggregates for summary.json.
     std::size_t frame_count_ = 0, density_failures_ = 0, divergence_failures_ = 0,
                 wall_failures_ = 0;
     double max_wall_penetration_ = 0.0;
@@ -37,6 +81,10 @@ class Recorder {
     std::size_t recorded_steps_ = 0;
     std::chrono::steady_clock::time_point start_ = std::chrono::steady_clock::now();
     bool header_written_ = false;
+
+    /**
+     * @brief Write one particle CSV and append its physical timestamp to the frame index.
+     */
     void frame(const Simulation &sim);
 };
 } // namespace apple

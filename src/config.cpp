@@ -5,6 +5,10 @@
 
 namespace apple {
 namespace {
+
+/**
+ * @brief Reject unknown fields rather than silently accepting configuration typos.
+ */
 void keys(const Json &j, std::initializer_list<const char *> allowed) {
     if (!j.is_object())
         throw std::runtime_error("Configuration sections must be objects");
@@ -17,22 +21,42 @@ void keys(const Json &j, std::initializer_list<const char *> allowed) {
             throw std::runtime_error("Unknown configuration key: " + item.key());
     }
 }
+
+/**
+ * @brief Parse exactly two JSON components into an Eigen vector.
+ */
 Vec2 vector(const Json &j) {
     if (!j.is_array() || j.size() != 2)
         throw std::runtime_error("Expected a two-component vector");
     return {j.at(0).get<double>(), j.at(1).get<double>()};
 }
+
+/**
+ * @brief Parse required lower and upper bounds for one scene rectangle.
+ */
 Box box(const Json &j) {
     keys(j, {"min", "max"});
     return {vector(j.at("min")), vector(j.at("max"))};
 }
+
+/**
+ * @brief Encode an Eigen vector as a two-element JSON array.
+ */
 Json array(const Vec2 &v) {
     return Json::array({v.x(), v.y()});
 }
+
+/**
+ * @brief Count complete lattice cells, tolerating roundoff near an integer ratio.
+ */
 std::size_t count(double length, double spacing) {
     return static_cast<std::size_t>(std::floor(length / spacing + 1e-9));
 }
 } // namespace
+
+/**
+ * @brief Read a configuration file and delegate semantic validation to parse().
+ */
 Config Config::load(const std::filesystem::path &path) {
     std::ifstream in(path);
     if (!in)
@@ -41,101 +65,136 @@ Config Config::load(const std::filesystem::path &path) {
     in >> j;
     return parse(j);
 }
-Config Config::parse(const Json &j) {
-    keys(j, {"scene", "fluid", "sampling", "kernel", "solver", "time", "output"});
-    Config c;
-    if (j.contains("scene")) {
-        const auto &s = j.at("scene");
-        keys(s, {"tank", "fluid_block", "initial_velocity"});
-        if (s.contains("tank"))
-            c.tank = box(s.at("tank"));
-        if (s.contains("fluid_block"))
-            c.block = box(s.at("fluid_block"));
-        if (s.contains("initial_velocity"))
-            c.initial_velocity = vector(s.at("initial_velocity"));
+
+/**
+ * @brief Resolve optional sections against defaults, then validate the complete scene.
+ */
+Config Config::parse(const Json &input) {
+    keys(input, {"scene", "fluid", "sampling", "kernel", "solver", "time", "output"});
+    Config config;
+
+    // Scene bounds and initial particle motion.
+    if (input.contains("scene")) {
+        const auto &section = input.at("scene");
+        keys(section, {"tank", "fluid_block", "initial_velocity"});
+        if (section.contains("tank"))
+            config.tank = box(section.at("tank"));
+        if (section.contains("fluid_block"))
+            config.block = box(section.at("fluid_block"));
+        if (section.contains("initial_velocity"))
+            config.initial_velocity = vector(section.at("initial_velocity"));
     }
-    if (j.contains("fluid")) {
-        const auto &s = j.at("fluid");
-        keys(s, {"rest_density", "slice_depth", "gravity"});
-        c.rest_density = s.value("rest_density", c.rest_density);
-        c.slice_depth = s.value("slice_depth", c.slice_depth);
-        if (s.contains("gravity"))
-            c.gravity = vector(s.at("gravity"));
+
+    // Material scale and constant body acceleration.
+    if (input.contains("fluid")) {
+        const auto &section = input.at("fluid");
+        keys(section, {"rest_density", "slice_depth", "gravity"});
+        config.rest_density = section.value("rest_density", config.rest_density);
+        config.slice_depth = section.value("slice_depth", config.slice_depth);
+        if (section.contains("gravity"))
+            config.gravity = vector(section.at("gravity"));
     }
-    if (j.contains("sampling")) {
-        const auto &s = j.at("sampling");
-        keys(s, {"particle_spacing", "expected_particle_count"});
-        c.spacing = s.value("particle_spacing", c.spacing);
-        if (s.contains("expected_particle_count")) {
-            if (!s.at("expected_particle_count").is_number_integer())
+
+    // Particle resolution and an optional count assertion.
+    if (input.contains("sampling")) {
+        const auto &section = input.at("sampling");
+        keys(section, {"particle_spacing", "expected_particle_count"});
+        config.spacing = section.value("particle_spacing", config.spacing);
+        if (section.contains("expected_particle_count")) {
+            if (!section.at("expected_particle_count").is_number_integer())
                 throw std::runtime_error("expected_particle_count must be an integer");
-            const auto n = s.at("expected_particle_count").get<long long>();
+            const auto n = section.at("expected_particle_count").get<long long>();
             if (n <= 0)
                 throw std::runtime_error("expected_particle_count must be positive");
-            c.expected_count = static_cast<std::size_t>(n);
+            config.expected_count = static_cast<std::size_t>(n);
         }
     }
-    c.support_radius = 4.0 * c.spacing;
-    if (j.contains("kernel")) {
-        const auto &s = j.at("kernel");
-        keys(s, {"type", "support_radius"});
-        if (s.value("type", "cubic_spline_2d") != "cubic_spline_2d")
+
+    // Default support follows spacing unless explicitly overridden.
+    config.support_radius = 4.0 * config.spacing;
+    if (input.contains("kernel")) {
+        const auto &section = input.at("kernel");
+        keys(section, {"type", "support_radius"});
+        if (section.value("type", "cubic_spline_2d") != "cubic_spline_2d")
             throw std::runtime_error("Only cubic_spline_2d is implemented");
-        c.support_radius = s.value("support_radius", c.support_radius);
+        config.support_radius = section.value("support_radius", config.support_radius);
     }
-    if (j.contains("solver")) {
-        const auto &s = j.at("solver");
-        keys(s, {"type", "density_tolerance", "divergence_tolerance", "relaxation",
-                 "min_density_iterations", "min_divergence_iterations", "max_iterations",
-                 "min_divergence_neighbors", "bulk_support_threshold"});
-        if (s.value("type", "dfsph") != "dfsph")
+
+    // DFSPH convergence controls and support eligibility.
+    if (input.contains("solver")) {
+        const auto &section = input.at("solver");
+        keys(section, {"type", "density_tolerance", "divergence_tolerance", "relaxation",
+                       "min_density_iterations", "min_divergence_iterations", "max_iterations",
+                       "min_divergence_neighbors", "bulk_support_threshold"});
+        if (section.value("type", "dfsph") != "dfsph")
             throw std::runtime_error("Only dfsph is implemented");
-        c.density_tolerance = s.value("density_tolerance", c.density_tolerance);
-        c.divergence_tolerance = s.value("divergence_tolerance", c.divergence_tolerance);
-        c.relaxation = s.value("relaxation", c.relaxation);
+        config.density_tolerance = section.value("density_tolerance", config.density_tolerance);
+        config.divergence_tolerance =
+            section.value("divergence_tolerance", config.divergence_tolerance);
+        config.relaxation = section.value("relaxation", config.relaxation);
         for (const auto *key : {"min_density_iterations", "min_divergence_iterations",
                                 "max_iterations", "min_divergence_neighbors"})
-            if (s.contains(key) && !s.at(key).is_number_integer())
+            if (section.contains(key) && !section.at(key).is_number_integer())
                 throw std::runtime_error(std::string(key) + " must be an integer");
-        c.min_density_iterations = s.value("min_density_iterations", c.min_density_iterations);
-        c.min_divergence_iterations =
-            s.value("min_divergence_iterations", c.min_divergence_iterations);
-        c.max_iterations = s.value("max_iterations", c.max_iterations);
-        c.min_divergence_neighbors =
-            s.value("min_divergence_neighbors", c.min_divergence_neighbors);
-        c.bulk_support_threshold = s.value("bulk_support_threshold", c.bulk_support_threshold);
+        config.min_density_iterations =
+            section.value("min_density_iterations", config.min_density_iterations);
+        config.min_divergence_iterations =
+            section.value("min_divergence_iterations", config.min_divergence_iterations);
+        config.max_iterations = section.value("max_iterations", config.max_iterations);
+        config.min_divergence_neighbors =
+            section.value("min_divergence_neighbors", config.min_divergence_neighbors);
+        config.bulk_support_threshold =
+            section.value("bulk_support_threshold", config.bulk_support_threshold);
     }
-    if (j.contains("time")) {
-        const auto &s = j.at("time");
-        keys(s, {"duration", "initial_dt", "min_dt", "max_dt", "cfl", "adaptive"});
-        c.duration = s.value("duration", c.duration);
-        c.initial_dt = s.value("initial_dt", c.initial_dt);
-        c.min_dt = s.value("min_dt", c.min_dt);
-        c.max_dt = s.value("max_dt", c.max_dt);
-        c.cfl = s.value("cfl", c.cfl);
-        c.adaptive = s.value("adaptive", c.adaptive);
+
+    // Fixed/adaptive timestep controls.
+    if (input.contains("time")) {
+        const auto &section = input.at("time");
+        keys(section, {"duration", "initial_dt", "min_dt", "max_dt", "cfl", "adaptive"});
+        config.duration = section.value("duration", config.duration);
+        config.initial_dt = section.value("initial_dt", config.initial_dt);
+        config.min_dt = section.value("min_dt", config.min_dt);
+        config.max_dt = section.value("max_dt", config.max_dt);
+        config.cfl = section.value("cfl", config.cfl);
+        config.adaptive = section.value("adaptive", config.adaptive);
     }
-    if (j.contains("output")) {
-        const auto &s = j.at("output");
-        keys(s, {"frame_interval", "write_frames"});
-        c.frame_interval = s.value("frame_interval", c.frame_interval);
-        c.write_frames = s.value("write_frames", c.write_frames);
+
+    // Recording cadence; diagnostics themselves are written every step.
+    if (input.contains("output")) {
+        const auto &section = input.at("output");
+        keys(section, {"frame_interval", "write_frames"});
+        config.frame_interval = section.value("frame_interval", config.frame_interval);
+        config.write_frames = section.value("write_frames", config.write_frames);
     }
-    c.validate();
-    return c;
+    config.validate();
+    return config;
 }
+
+/**
+ * @brief Count initial fluid columns without extending beyond the configured block.
+ */
 std::size_t Config::nx() const {
     return count(block.max.x() - block.min.x(), spacing);
 }
+
+/**
+ * @brief Count initial fluid rows without extending beyond the configured block.
+ */
 std::size_t Config::ny() const {
     return count(block.max.y() - block.min.y(), spacing);
 }
+
+/**
+ * @brief Check geometry and numerical assumptions required by the reference solver.
+ */
 void Config::validate() const {
     auto require = [](bool condition, const char *message) {
         if (!condition)
             throw std::runtime_error(message);
     };
     auto positive = [](double v) { return std::isfinite(v) && v > 0.0; };
+
+    // Geometry must be finite, nonempty, and contained in the tank initially.
     require(tank.min.allFinite() && tank.max.allFinite() && block.min.allFinite() &&
                 block.max.allFinite(),
             "Non-finite box");
@@ -145,6 +204,8 @@ void Config::validate() const {
     require(tank.contains(block.min) && tank.contains(block.max),
             "Initial fluid block must be inside tank");
     require(initial_velocity.allFinite() && gravity.allFinite(), "Non-finite velocity or gravity");
+
+    // Sampling and kernel scales must produce a practical, nonempty lattice.
     require(positive(spacing) && positive(rest_density) && positive(slice_depth) &&
                 positive(support_radius),
             "Invalid particle or kernel scale");
@@ -157,6 +218,8 @@ void Config::validate() const {
             "Fluid lattice is empty or exceeds one million particles");
     require(!expected_count || *expected_count == nx() * ny(),
             "expected_particle_count disagrees with generated lattice");
+
+    // Timestep bounds must be ordered; residual tolerances and relaxation must be positive.
     require(positive(duration) && positive(initial_dt) && positive(min_dt) && positive(max_dt),
             "Invalid times");
     require(min_dt <= initial_dt && initial_dt <= max_dt, "Require min_dt <= initial_dt <= max_dt");
@@ -164,6 +227,8 @@ void Config::validate() const {
     require(positive(density_tolerance) && positive(divergence_tolerance),
             "Tolerances must be positive fractions");
     require(positive(relaxation) && relaxation <= 1.0, "Relaxation must be in (0, 1]");
+
+    // Iteration minima, support criteria, and output cadence must be usable.
     require(min_density_iterations >= 1 && min_divergence_iterations >= 1 &&
                 max_iterations >= min_density_iterations &&
                 max_iterations >= min_divergence_iterations,
@@ -173,6 +238,10 @@ void Config::validate() const {
             "Invalid support criteria");
     require(positive(frame_interval), "Frame interval must be positive");
 }
+
+/**
+ * @brief Build a rerunnable JSON description of the resolved configuration.
+ */
 Json Config::json() const {
     Json j = {
         {"scene",
