@@ -114,3 +114,9 @@ support threshold and is only a sampling-support heuristic.
 Mass is fixed by construction. Fluid momentum changes under gravity and static
 walls, so fluid momentum conservation is only tested in isolated pair interactions.
 No pressure field in pascals is reconstructed from the two correction solves.
+
+Per-stage contact energy is now recorded separately, so density_contact_delta_ke
+plus divergence_contact_delta_ke equals contact_delta_ke. Subtract the matching
+contact column from each projection column to obtain its pressure-only change.
+See [energy_investigation.md](energy_investigation.md) for the independent numerical
+Jacobian audit and the measured energy-loss sensitivity study.

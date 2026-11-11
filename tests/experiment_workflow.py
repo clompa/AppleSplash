@@ -46,6 +46,9 @@ def main():
                 rows = [{key: float(value) if value else None for key, value in row.items()}
                         for row in csv.DictReader(stream)]
             steps = [row for row in rows if row["step"] > 0]
+            assert all(math.isclose(row["density_contact_delta_ke"] + row["divergence_contact_delta_ke"],
+                                    row["contact_delta_ke"], rel_tol=1e-10, abs_tol=1e-12)
+                       for row in rows)
 
             def near(key, expected):
                 actual = summary[key]

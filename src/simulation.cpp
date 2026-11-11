@@ -95,6 +95,7 @@ void Simulation::update_rates() {
 ProjectionStats Simulation::project(double dt, bool density) {
     ProjectionStats stats;
     const double before = kinetic_energy();
+    const double contact_before = stats_.contact_kinetic_change;
     const std::size_t n = particles_.position.size();
     std::vector<double> residual(n), coefficient(n);
     std::vector<bool> eligible(n);
@@ -139,6 +140,7 @@ ProjectionStats Simulation::project(double dt, bool density) {
     }
     stats.converged = stats.final_mean <= tolerance;
     stats.kinetic_change = kinetic_energy() - before;
+    stats.contact_kinetic_change = stats_.contact_kinetic_change - contact_before;
     return stats;
 }
 ProjectionStats Simulation::project_density(double dt) {

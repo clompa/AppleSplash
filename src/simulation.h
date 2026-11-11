@@ -16,6 +16,7 @@ struct Boundaries {
 struct ProjectionStats {
     int iterations = 0, eligible = 0;
     double initial_mean = 0.0, final_mean = 0.0, final_max = 0.0, kinetic_change = 0.0;
+    double contact_kinetic_change = 0.0;
     bool converged = true;
 };
 struct StepStats {

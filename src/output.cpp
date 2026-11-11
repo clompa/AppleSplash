@@ -99,6 +99,8 @@ Json diagnostics(const Simulation &sim, double initial_energy) {
         {"density_converged", s.density.converged ? 1 : 0},
         {"divergence_converged", s.divergence.converged ? 1 : 0},
         {"density_projection_delta_ke", s.density.kinetic_change},
+        {"density_contact_delta_ke", s.density.contact_kinetic_change},
+        {"divergence_contact_delta_ke", s.divergence.contact_kinetic_change},
         {"divergence_projection_delta_ke", s.divergence.kinetic_change},
         {"speed_max", speed_max},
         {"courant_number", s.dt * speed_max / c.spacing},

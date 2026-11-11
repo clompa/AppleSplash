@@ -199,3 +199,24 @@ not exercise every later impact or spill event.
 
 See [the numerical-method note](docs/numerics.md) for formulas and
 [validation observations](docs/validation.md) for measured results.
+
+## Wall dissipation diagnostics
+
+```bash
+./scripts/run_wall_tests.sh --no-build --out outputs/wall_tests_repeat
+```
+
+This runs paired short/long-tank dam breaks, gravity-free normal impact at three
+timesteps, a free-translation control, and near-wall/free tangential translation.
+It also analyzes retained reference experiments. Read the measured results and
+accounting definitions in [docs/wall_tests.md](docs/wall_tests.md).
+
+## Energy-loss investigation
+
+See [docs/energy_investigation.md](docs/energy_investigation.md) for the operator audit,
+separate density/divergence budgets, tolerance and resolution tests, and analysis
+of the user's 10-second dam break. Reproduce with:
+
+~~~bash
+./scripts/run_energy_investigation.sh --no-build --out outputs/energy_investigation_repeat
+~~~
