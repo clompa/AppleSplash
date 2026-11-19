@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 import subprocess
+import sys
 import numpy as np
 
 root = Path(__file__).resolve().parents[1]
@@ -51,6 +52,6 @@ checks = {"all_runs_completed": all(r["status"] == "completed" and r["exit_code"
 report = {"checks": checks, "runs": results, "comparisons": comparisons,
           "interpretation": "Center differences are observations, not proof of spatial convergence; no experimental benchmark is claimed."}
 (out / "validation.json").write_text(json.dumps(report, indent=2) + "\n")
-subprocess.run(["python", str(root / "scripts/plot.py"), *[str(out/n) for n in results], "--out", str(out/"plots")], check=True)
+subprocess.run([sys.executable, str(root / "scripts/plot.py"), *[str(out/n) for n in results], "--out", str(out/"plots")], check=True)
 print(json.dumps({"output": str(out), "checks": checks, "comparisons": comparisons}, indent=2))
 raise SystemExit(0 if all(checks.values()) else 1)
