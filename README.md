@@ -108,6 +108,24 @@ refresh” controls display speed. Live runs are **not recorded**: use the headl
 runner for reproducible experiments and replay the saved frames. Replay advances
 one saved frame per display refresh; it is not a real-time movie player.
 
+## Headless video export (SSH)
+
+Export saved particle frames to an MP4 without a display or a physics rerun.
+FFmpeg must be installed on `PATH`.
+
+```bash
+uv run --locked python scripts/video.py outputs/my_dam_break
+# Optional slow motion and custom output:
+uv run --locked python scripts/video.py outputs/my_dam_break --speed 0.25 --out outputs/slow_motion.mp4
+```
+
+The default output is `particles.mp4` inside the experiment directory, at 50 fps
+and physical playback speed. The exporter uses actual saved timestamps, holding
+the latest recorded state between samples, and includes the final state. It uses
+fixed bounds containing all saved particles, including escaped fluid. Existing
+output files are refused. This is a 2D particle preview; surface rendering is a
+separate workflow. Copy the MP4 to your local machine to play it.
+
 ## Configuration
 
 Edit `configs/dam_break.json`. Missing parameters use defaults, unknown keys are
