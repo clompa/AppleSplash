@@ -80,8 +80,13 @@ class Simulation {
     /**
      * @brief Read stationary boundary samples.
      */
-    const Boundaries &boundaries() const {
+    const BoundarySamples &boundaries() const {
         return walls_.samples();
+    }
+
+    /** Read body poses. Currently the tank is the only body and remains static. */
+    const std::vector<RigidBody2D> &rigid_bodies() const {
+        return walls_.bodies();
     }
 
     /**

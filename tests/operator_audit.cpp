@@ -27,7 +27,7 @@ int main() {
                     s[i] += c.area() * kernel.value((points[i] - points[j]).norm());
                 for (std::size_t b = 0; b < boundary.position.size(); ++b)
                     s[i] +=
-                        boundary.area[b] * kernel.value((points[i] - boundary.position[b]).norm());
+                        boundary.volume[b] * kernel.value((points[i] - boundary.position[b]).norm());
             }
             return s;
         };

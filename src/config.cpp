@@ -70,7 +70,7 @@ Config Config::load(const std::filesystem::path &path) {
  * @brief Resolve optional sections against defaults, then validate the complete scene.
  */
 Config Config::parse(const Json &input) {
-    keys(input, {"scene", "fluid", "sampling", "kernel", "solver", "time", "output"});
+    keys(input, {"scene", "fluid", "sampling", "kernel", "boundaries", "solver", "time", "output"});
     Config config;
 
     // Scene bounds and initial particle motion.
@@ -118,6 +118,18 @@ Config Config::parse(const Json &input) {
         if (section.value("type", "cubic_spline_2d") != "cubic_spline_2d")
             throw std::runtime_error("Only cubic_spline_2d is implemented");
         config.support_radius = section.value("support_radius", config.support_radius);
+    }
+
+    // One surface sampling method; no legacy/model selector is maintained.
+    if (input.contains("boundaries")) {
+        const auto &section = input.at("boundaries");
+        if (section.contains("sample_spacing_ratio"))
+            throw std::runtime_error("sample_spacing_ratio is retired: use boundaries.sample_spacing "
+                                     "in metres (old ratio times particle_spacing)");
+        keys(section, {"sample_spacing", "inward_offset_ratio"});
+        config.boundary_spacing = section.value("sample_spacing", config.boundary_spacing);
+        config.boundary_offset_ratio =
+            section.value("inward_offset_ratio", config.boundary_offset_ratio);
     }
 
     // DFSPH convergence controls and support eligibility.
@@ -213,6 +225,18 @@ void Config::validate() const {
             "Invalid particle or kernel scale");
     require(support_radius >= 2.0 * spacing && support_radius <= 8.0 * spacing,
             "Support radius must be between 2 and 8 particle spacings");
+    require(positive(boundary_spacing) &&
+                boundary_spacing <= support_radius,
+            "Boundary sample spacing must be positive and no larger than kernel support");
+    require(positive(boundary_offset_ratio) && positive(boundary_offset()) &&
+                boundary_offset() < support_radius,
+            "Boundary inward offset must be positive and smaller than kernel support");
+    const Vec2 tank_size = tank.max - tank.min;
+    const double boundary_intervals =
+        std::ceil((tank_size.x() + 2.0 * boundary_offset()) / boundary_spacing) +
+        2.0 * std::ceil((tank_size.y() + boundary_offset()) / boundary_spacing);
+    require(std::isfinite(boundary_intervals) && boundary_intervals + 1 <= 1000000,
+            "Boundary sampling exceeds one million samples");
     require((block.max - block.min).maxCoeff() / spacing < 100000 &&
                 (tank.max - tank.min).maxCoeff() / spacing < 100000,
             "Scene too large for this reference implementation");
@@ -255,6 +279,8 @@ Json Config::json() const {
           {"gravity", array(gravity)}}},
         {"sampling", {{"particle_spacing", spacing}, {"expected_particle_count", nx() * ny()}}},
         {"kernel", {{"type", "cubic_spline_2d"}, {"support_radius", support_radius}}},
+        {"boundaries", {{"sample_spacing", boundary_spacing},
+                        {"inward_offset_ratio", boundary_offset_ratio}}},
         {"solver",
          {{"type", "dfsph"},
           {"density_tolerance", density_tolerance},

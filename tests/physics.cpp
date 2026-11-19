@@ -19,6 +19,7 @@ void near(double actual, double expected, double tolerance, const std::string &m
 Config small() {
     Config c;
     c.spacing = 0.025;
+    c.boundary_spacing = 0.025;
     c.support_radius = 0.1;
     c.tank = {{0, 0}, {1, 1}};
     c.block = {{0, 0}, {0.25, 0.4}};
@@ -95,14 +96,45 @@ void config_test() {
     j["time"]["min_dt"] = 0.1;
     reject(j);
 }
-void initial_wall_density_test() {
-    Simulation sim(small());
-    for (std::size_t i = 0; i < sim.particles().position.size(); ++i) {
-        const auto &x = sim.particles().position[i];
-        if (x.x() < 0.15 && x.y() < 0.25)
-            near(sim.particles().density_ratio[i], 1.0, 1e-3,
-                 "wall lattice does not create startup overpressure");
+void boundary_ownership_test() {
+    auto c = small();
+    // A translated tank distinguishes the local frame from world coordinates.
+    const Vec2 offset(1.25, -0.75);
+    c.tank.min += offset;
+    c.tank.max += offset;
+    c.block.min += offset;
+    c.block.max += offset;
+    Simulation sim(c);
+    const auto &samples = sim.boundaries();
+    const auto &bodies = sim.rigid_bodies();
+    check(bodies.size() == 1 && bodies[0].motion == BodyMotion::Static,
+          "tank assembly is one static body");
+    near((bodies[0].position - c.tank.min).norm(), 0.0, 0.0, "tank body origin");
+    near(bodies[0].angle, 0.0, 0.0, "tank body orientation");
+    const auto count = samples.position.size();
+    check(count > 0 && samples.local_position.size() == count &&
+              samples.velocity.size() == count && samples.volume.size() == count &&
+              samples.body_id.size() == count,
+          "sample arrays share stable indices");
+    for (std::size_t i = 0; i < count; ++i) {
+        check(samples.body_id[i] == 0, "sample owner refers to tank body");
+        near((samples.position[i] - bodies[0].position - samples.local_position[i]).norm(),
+             0.0, 1e-14, "static sample local/world relation");
+        near(samples.velocity[i].norm(), 0.0, 0.0, "stationary sample velocity");
+        check(std::isfinite(samples.volume[i]) && samples.volume[i] > 0.0,
+              "effective boundary volume is positive and finite");
     }
+    const auto original = samples;
+    sim.step();
+    for (std::size_t i = 0; i < count; ++i) {
+        near((samples.position[i] - original.position[i]).norm(), 0.0, 0.0,
+             "stepping preserves static world samples and order");
+        near((samples.local_position[i] - original.local_position[i]).norm(), 0.0, 0.0,
+             "stepping preserves body-local samples");
+        near(samples.velocity[i].norm(), 0.0, 0.0, "stepping preserves zero wall velocity");
+    }
+    near((bodies[0].position - c.tank.min).norm(), 0.0, 0.0,
+         "stepping preserves static body pose");
 }
 void freefall_test() {
     auto c = small();
@@ -261,7 +293,7 @@ int main() {
         kernel_test();
         neighbors_test();
         config_test();
-        initial_wall_density_test();
+        boundary_ownership_test();
         freefall_test();
         projection_test();
         dam_and_recording_test();

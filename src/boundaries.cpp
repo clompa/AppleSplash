@@ -1,4 +1,6 @@
 #include "boundaries.h"
+#include "boundary_sampling.h"
+#include "boundary_volume.h"
 #include "config.h"
 #include <algorithm>
 #include <cmath>
@@ -6,32 +8,22 @@
 namespace apple {
 TankBoundaries::TankBoundaries(const Config &config)
     : tank_(config.tank), spacing_(config.spacing), mass_(config.mass()) {
-    // Lattice centers lie half a spacing outside the walls. Fill corners once.
-    const double spacing = config.spacing;
-    const int layers = static_cast<int>(std::ceil(config.support_radius / spacing));
-    const int tank_columns =
-        static_cast<int>(std::ceil((config.tank.max.x() - config.tank.min.x()) / spacing));
-    const int tank_rows =
-        static_cast<int>(std::ceil((config.tank.max.y() - config.tank.min.y()) / spacing));
+    // The tank is one static body anchored at the physical lower-left corner.
+    bodies_.push_back({config.tank.min, 0.0, BodyMotion::Static});
+    // Sample in the body's local frame, then derive the stationary world state.
+    samples_.local_position = sample_tank_surface(config.tank.max - config.tank.min,
+                                                 config.boundary_spacing,
+                                                 config.boundary_offset());
+    samples_.position.reserve(samples_.local_position.size());
+    for (const auto &local : samples_.local_position)
+        samples_.position.push_back(bodies_[0].position + local);
+    samples_.velocity.assign(samples_.position.size(), Vec2::Zero());
+    samples_.body_id.assign(samples_.position.size(), 0);
 
-    // Extend the bottom below the fluid and across both lower corners.
-    for (int y = -layers; y < 0; ++y)
-        for (int x = -layers; x < tank_columns + layers; ++x)
-            samples_.position.push_back(config.tank.min + spacing * Vec2(x + 0.5, y + 0.5));
-
-    // Add the left and right sides; no samples close the top.
-    for (int y = 0; y < tank_rows; ++y)
-        for (int layer = 0; layer < layers; ++layer) {
-            const double row_height = config.tank.min.y() + spacing * (y + 0.5);
-            samples_.position.emplace_back(config.tank.min.x() - spacing * (layer + 0.5),
-                                           row_height);
-            samples_.position.emplace_back(config.tank.max.x() + spacing * (layer + 0.5),
-                                           row_height);
-        }
-
-    // Multilayer regular lattice quadrature, NOT Akinci surface-volume weights.
-    // Applying surface normalization to a thick lattice overfills wall support.
-    samples_.area.assign(samples_.position.size(), config.area());
+    // Akinci Eq. 4 uses only boundary neighbors, with the same kernel as the fluid.
+    // The tank never moves, so compute once; no normalization inside DFSPH loops.
+    samples_.volume = compute_boundary_volumes(samples_.position,
+                                              CubicSpline2D(config.support_radius));
 }
 
 void TankBoundaries::reset_contacts(std::size_t particle_count) {

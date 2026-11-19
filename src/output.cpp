@@ -227,7 +227,10 @@ Recorder::Recorder(const std::filesystem::path &directory, const Simulation &sim
                      {"represented_area", sim.config().area() * sim.particles().position.size()},
                      {"smoothing_length", sim.config().support_radius / 2.0},
                      {"units", "SI, 2D slice with configured depth; density is volumetric"},
-                     {"viscosity", 0.0}};
+                     {"viscosity", 0.0},
+                     {"boundary_model", "akinci2012_static"},
+                     {"boundary_target_spacing", sim.config().boundary_spacing},
+                     {"boundary_inward_offset", sim.config().boundary_offset()}};
     std::ofstream(directory_ / "metadata.json") << metadata.dump(2) << '\n';
     // An interrupted process leaves an honest status, not a stale success record.
     std::ofstream(directory_ / "summary.json") << Json({{"status", "running"}}).dump(2) << '\n';

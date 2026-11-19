@@ -85,7 +85,7 @@ void literal_paper_test() {
 
 void sparse_and_singular_test() {
     const auto c = scene();
-    Boundaries empty;
+    BoundarySamples empty;
     SphOperators geometry(c, empty);
     Particles p;
     p.position = {{0.5, 0.5}, {0.5 + c.support_radius - 1e-6, 0.5}};
@@ -248,7 +248,7 @@ void warm_timestep_and_separation_test() {
 // amplify the old stiffness by many orders of magnitude, despite small residuals.
 void changing_support_warm_test() {
     auto c = scene();
-    Boundaries empty;
+    BoundarySamples empty;
     Particles p;
     p.position = {{.5, .5}, {.5 + c.support_radius - 1e-6, .5}};
     p.velocity = {{1, 0}, {-1, 0}};

@@ -3,13 +3,13 @@
 #include <algorithm>
 
 namespace apple {
-SphOperators::SphOperators(const Config &config, const Boundaries &boundaries)
+SphOperators::SphOperators(const Config &config, const BoundarySamples &boundaries)
     : area_(config.area()), rest_density_(config.rest_density), kernel_(config.support_radius),
       fluid_grid_(config.support_radius), boundary_grid_(config.support_radius) {
     boundary_grid_.build(boundaries.position);
 }
 
-void SphOperators::rebuild(Particles &particles, const Boundaries &boundaries) {
+void SphOperators::rebuild(Particles &particles, const BoundarySamples &boundaries) {
     const auto &positions = particles.position;
     const std::size_t particle_count = positions.size();
 
@@ -44,12 +44,13 @@ void SphOperators::rebuild(Particles &particles, const Boundaries &boundaries) {
             fluid_gradient_squared_sum += gradient.squaredNorm();
         }
 
-        // Stationary wall samples supply kernel support but have no velocity unknowns.
+        // Akinci V_b is an area in 2D: V_b*W is dimensionless density support.
+        // Stationary samples affect the fluid gradient but have no velocity unknowns.
         for (auto b : boundary_neighbors_[i]) {
             density_ratio +=
-                boundaries.area[b] * kernel_.value((positions[i] - boundaries.position[b]).norm());
+                boundaries.volume[b] * kernel_.value((positions[i] - boundaries.position[b]).norm());
             total_gradient +=
-                boundaries.area[b] * kernel_.gradient(positions[i] - boundaries.position[b]);
+                boundaries.volume[b] * kernel_.gradient(positions[i] - boundaries.position[b]);
         }
 
         // Store the rest-density-normalized estimate and guard singular neighborhoods.
@@ -57,6 +58,7 @@ void SphOperators::rebuild(Particles &particles, const Boundaries &boundaries) {
         gradient_sum_[i] = total_gradient;
         // BK15 Eq. 8 in rest-volume form. Fixed boundaries have no velocity DOFs,
         // so they enter the sum gradient but NOT neighbor_squared_sum.
+        // Equivalently D_i = |J_i|²: J_ii=G_i, J_ij=-g_ij for fluid j != i.
         const double diagonal = total_gradient.squaredNorm() + fluid_gradient_squared_sum;
         // BK15 Sec. 3.2 clamps the mass-form denominator Q at 1e-6.
         // In our SI per-unit-depth convention Q=rho0² D [kg²/m^8].
@@ -77,6 +79,8 @@ void SphOperators::update_rates(Particles &particles) const {
     const auto &velocities = particles.velocity;
     for (std::size_t i = 0; i < velocities.size(); ++i) {
         // Includes stationary boundary terms because gradient_sum includes walls.
+        // With J_ii=G_i and J_ij=-g_ij, this is d_i=(J v)_i. There is no
+        // -v_b dot (V_b grad W_ib) term because this component assumes v_b=0.
         double normalized_density_rate = velocities[i].dot(gradient_sum_[i]);
         for (const auto &neighbor_gradient : fluid_gradients_[i])
             normalized_density_rate -=
@@ -90,7 +94,11 @@ void SphOperators::update_rates(Particles &particles) const {
 void SphOperators::apply_pressure(Particles &particles,
                                   const std::vector<double> &coefficients) const {
     for (std::size_t i = 0; i < particles.velocity.size(); ++i) {
+        // Own constraint: G_i includes both fluid and Akinci boundary gradients.
+        // Its boundary part is -c_i sum_b V_b grad W_ib (no boundary coefficient).
         Vec2 correction = coefficients[i] * gradient_sum_[i];
+        // Neighbor fluid constraints supply the symmetric counterpart. Frozen
+        // boundary samples have no independent constraint/pressure unknown here.
         for (const auto &g : fluid_gradients_[i])
             correction += coefficients[g.index] * g.value;
         particles.velocity[i] -= correction;

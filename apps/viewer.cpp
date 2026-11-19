@@ -27,12 +27,14 @@ void display(const apple::Frame &f, double spacing) {
 /**
  * @brief Draw the open tank and optionally show its stationary boundary samples.
  */
-void tank(const apple::Simulation &sim) {
+void tank(const apple::Simulation &sim, bool show_samples) {
     const auto &c = sim.config();
-    auto *walls = polyscope::registerPointCloud2D("boundary samples", sim.boundaries().position);
-    walls->setPointRadius(0.25 * c.spacing, false);
-    walls->setPointColor({0.6f, 0.6f, 0.6f});
-    walls->setEnabled(false);
+    if (show_samples) {
+        auto *walls = polyscope::registerPointCloud2D("boundary samples", sim.boundaries().position);
+        walls->setPointRadius(0.25 * c.spacing, false);
+        walls->setPointColor({0.6f, 0.6f, 0.6f});
+        walls->setEnabled(false);
+    }
     apple::Positions points = {
         {c.tank.min.x(), c.tank.max.y()}, c.tank.min, {c.tank.max.x(), c.tank.min.y()}, c.tank.max};
     std::vector<std::array<std::size_t, 2>> edges = {{0, 1}, {1, 2}, {2, 3}};
@@ -58,7 +60,8 @@ int main(int argc, char **argv) {
             throw std::runtime_error("Unknown viewer mode");
         const std::filesystem::path input = argv[2];
         // Historical recordings may contain the retired support cutoff. Replay
-        // never advances their physics; migrate only this obsolete setting in memory.
+        // never advances their physics; migrate obsolete settings only in memory.
+        bool recorded_surface_samples = false;
         auto load_config = [&]() {
             if (!replay)
                 return apple::Config::load(input);
@@ -69,6 +72,16 @@ int main(int argc, char **argv) {
             stream >> saved;
             if (saved.contains("solver"))
                 saved["solver"].erase("min_divergence_neighbors");
+            recorded_surface_samples = saved.contains("boundaries");
+            if (recorded_surface_samples && saved["boundaries"].contains("sample_spacing_ratio")) {
+                auto &boundary = saved["boundaries"];
+                if (boundary.contains("sample_spacing"))
+                    throw std::runtime_error("Replay config contains both boundary spacing formats");
+                const double spacing = saved.value("sampling", apple::Json::object())
+                                           .value("particle_spacing", 0.01);
+                boundary["sample_spacing"] = boundary.at("sample_spacing_ratio").get<double>() * spacing;
+                boundary.erase("sample_spacing_ratio");
+            }
             return apple::Config::parse(saved);
         };
         const auto c = load_config();
@@ -103,7 +116,8 @@ int main(int argc, char **argv) {
             std::make_tuple(glm::vec3(c.tank.min.x() - pad.x(), c.tank.min.y() - pad.y(), 0.0),
                             glm::vec3(c.tank.max.x() + pad.x(), c.tank.max.y() + pad.y(), 0.0));
         polyscope::state::lengthScale = (c.tank.max - c.tank.min).norm();
-        tank(*sim);
+        // Historical runs used a different sampler: do not draw today's samples over them.
+        tank(*sim, !replay || recorded_surface_samples);
         int frame = 0, steps_per_refresh = 10;
         bool playing = false;
         std::string error;

@@ -24,6 +24,13 @@ struct Config {
     double support_radius = 0.04;
     std::optional<std::size_t> expected_count;
 
+    // Independent target surface spacing [m]; offset remains relative to fluid spacing.
+    // Starting offset for the tested R=4*spacing layout, not a universal calibration.
+    double boundary_spacing = 0.01, boundary_offset_ratio = 1.3;
+    double boundary_offset() const {
+        return boundary_offset_ratio * spacing;
+    }
+
     // Timestep policy and simulated duration [s].
     double duration = 2.0, initial_dt = 0.001, min_dt = 1e-6, max_dt = 0.002, cfl = 0.4;
     bool adaptive = false;

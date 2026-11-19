@@ -19,6 +19,7 @@ def main():
         config.write_text(json.dumps({
             "scene": {"fluid_block": {"min": [0, 0], "max": [0.1, 0.1]}},
             "sampling": {"particle_spacing": 0.025},
+            "boundaries": {"sample_spacing": 0.025},
             "fluid": {"gravity": [0, 0]},
             "time": {"duration": 0.002},
             "output": {"write_frames": False},
@@ -35,6 +36,12 @@ def main():
         result = launch(config, "nested/new run///")
         assert result.returncode == 0, result.stdout + result.stderr
         assert json.loads((run / "summary.json").read_text())["status"] == "completed"
+        assert json.loads((run / "config.json").read_text())["boundaries"] == {
+            "sample_spacing": 0.025, "inward_offset_ratio": 1.3}
+        assert json.loads((run / "metadata.json").read_text())["boundary_model"] == "akinci2012_static"
+        metadata = json.loads((run / "metadata.json").read_text())
+        assert metadata["boundary_target_spacing"] == 0.025
+        assert metadata["boundary_inward_offset"] == 0.0325
         assert len((run / "diagnostics.csv").read_text().splitlines()) == 4
         assert (run / "provenance.json").is_file()
         assert (run / "source/src/simulation.cpp").is_file()
