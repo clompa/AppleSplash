@@ -4,6 +4,45 @@ A readable, single-threaded C++17 dam-break simulator using Eigen. The numerical
 solver, experiment recorder, and optional Polyscope viewer are separate. This is
 an educational baseline, not an experimentally validated water solver.
 
+Walls use Akinci surface samples with effective boundary volumes (areas in 2D),
+shared by both DFSPH projections. Body-local sample data prepares later rigid-body
+coupling; only stationary walls are implemented. Independent operator checks and
+recorded hydrostatic/impact/dam-break experiments exercise this implementation.
+Known limitations include numerical dissipation, free-surface deficiency and a
+local compression peak above the regression threshold; measured results appear below.
+
+## Named experiments
+
+Each config in `experiments/` specifies one run, including an explicit 1.3 offset.
+Run one experiment at a time; the representative case is intended after reviewing
+controlled cases. Existing IDs are never overwritten.
+
+```bash
+python3 scripts/experiment.py list
+python3 scripts/experiment.py run 01_hydrostatic
+# Or detach one supervisor; this does not queue the other experiments:
+python3 scripts/experiment.py start 02_hydrostatic_half_dt
+python3 scripts/experiment.py status 02_hydrostatic_half_dt
+# Once finished (install analysis dependencies with uv sync --locked):
+.venv/bin/python scripts/analyze_experiment.py 02_hydrostatic_half_dt --compare-to 01_hydrostatic
+```
+
+All files belong to `outputs/<experiment_id>/`: `input.json`, a frozen `simulator`,
+`console.log`, `status.json`, source/build provenance, and `records/` containing the
+simulator CSVs, frames and summary. `analysis/` holds derived reports and plots.
+Source and binary snapshots are captured **before** this managed run starts.
+The lower-level launchers below retain their original flat record-directory layout.
+Pass the `records/` directory when using those replay, plotting or video tools:
+
+```bash
+./scripts/view_experiment.sh outputs/01_hydrostatic/records
+uv run --locked python scripts/video.py outputs/01_hydrostatic/records
+```
+
+Recorded outputs, executables and personal reference documents are ignored by Git.
+A fresh clone reproduces results from the committed configs and analysis scripts;
+it does not include local recordings or the preserved legacy executable.
+
 ## Build and run
 
 Requirements: CMake 3.18+, a C++17 compiler, Eigen, and network access on the first
@@ -71,7 +110,8 @@ is never modified. The JSON header is v3.11.3 with a verified SHA256; for offlin
 builds set `-DJSON_INCLUDE_DIR=/path/containing/nlohmann`. Use separate build trees
 when switching compilers or dependency roots.
 
-Python is for analysis only. `uv.lock` pins NumPy and Matplotlib; plotting and
+Python orchestrates experiments and analysis; physics stays in C++. `uv.lock`
+pins NumPy and Matplotlib; plotting and
 validation scripts use `uv run --locked`, creating `.venv` and a workspace-local
 cache on demand. You can also run `uv sync --locked` yourself.
 
@@ -134,6 +174,15 @@ errors, and each run saves a fully resolved configuration that can be rerun.
 - `scene`: tank and initial fluid-block bounds; initial velocity.
 - `fluid`: rest density [kg/m³], slice depth [m], and gravity [m/s²].
 - `sampling`: particle spacing [m]; optional expected count as an assertion.
+- `boundaries`: `sample_spacing` is an independent target distance in metres
+  (default 0.01 m). `inward_offset_ratio` (default 1.3) still multiplies fluid
+  spacing. Each segment uses uniform spacing no greater than the target. Refining
+  the fluid does not automatically refine the boundary spacing; choose both
+  explicitly. Spacing must not exceed kernel support. Resolved distances are
+  recorded in run metadata. Replace the retired `sample_spacing_ratio` with its
+  ratio times the old fluid spacing in metres when rerunning old configs; replay
+  migrates it in memory. The 1.3 offset is a starting choice tested with support
+  R=4*fluid spacing, not a universal placement or physical calibration.
 - `kernel`: `cubic_spline_2d` and full support radius [m], defaulting to four spacings.
 - `solver`: relative density/divergence tolerances, Jacobi relaxation, iteration
   limits, warm starts, and diagnostic support criteria. Only DFSPH is currently implemented.
@@ -205,14 +254,14 @@ not exercise every later impact or spill event.
 - Compression-only pressure: the method does not try to force the free surface to
   rest density or suppress all expansion. Low surface density is not by itself a
   failure. “Bulk” is a support-based diagnostic heuristic, not an exact surface detector.
-- Thick, regular boundary samples use spacing-based area quadrature, **not**
-  Akinci surface-volume normalization. Stationary boundary terms enter both DFSPH
+- Single-layer boundary samples use Akinci Eq. 4 normalization, named `volume`
+  in code but measured in m² with the 2D kernel. Stationary boundary terms enter both DFSPH
   projections consistently.
 - Frictionless, zero-restitution wall contact constrains normal velocity inside
   the iterative solves. It is separate from SPH pressure and logged explicitly;
   positions are never clipped. Contact is dissipative. Finite wall segments permit
   particles to spill over the open top; particles are not removed. Exterior flow
-  around the sampled wall thickness is not validated in this baseline.
+  beyond the finite walls is not physically validated in this baseline.
 - `wall_penetration_max` means depth beyond a finite wall during a detected swept
   crossing, not distance outside the tank. `mass_outside_tank` records escaped
   fluid separately. Total mass remains fixed even after spill.
@@ -244,3 +293,42 @@ resolution tests, and analysis of retained reference runs. Run it with:
 ~~~bash
 ./scripts/run_energy_investigation.sh --no-build --out outputs/energy_investigation_repeat
 ~~~
+
+## Static Akinci validation snapshot
+
+The committed experiments use gravity, no physical viscosity or surface tension,
+and unchanged DFSPH tolerances, relaxation and iteration cap. All six longer runs
+completed with converged solves and no detected finite-wall crossings:
+
+| Experiment | Duration | Mechanical energy change | Peak actual compression |
+|---|---:|---:|---:|
+| 07 hydrostatic, 1 ms | 5 s | -2.370% | 0.0196% |
+| 08 hydrostatic, 0.5 ms | 5 s | -2.374% | 0.0189% |
+| 03 coarse dam, 1 ms | 3 s | -48.493% | 0.304% |
+| 04 coarse dam, 0.5 ms | 3 s | -43.413% | 0.084% |
+| 05 finer dam, 0.5 ms | 3 s | -48.545% | 0.386% |
+| 06 representative adaptive dam | 3 s | -53.316% | **1.492%** |
+
+The representative case exceeds the 1% maximum-compression regression criterion,
+despite meeting mean-residual stopping criteria. Energy loss is largely associated
+with divergence correction. Refinement is not monotonic and these measurements
+are not proof of convergence or physical calibration. Fixed coarse/fine dam cases
+reach displacement Courant numbers about 0.65/0.71; CFL is a heuristic.
+
+Five-second hydrostatic kinetic energy decreases to 0.58/0.51 J without reaching
+exact rest. Geometric contact remains enabled and measured independently; zero
+detected crossings alone is not evidence for pressure-only containment. Escaped
+particles remain simulated and can dominate late kinetic energy, so analysis
+reports split the last saved frame into inside/outside populations.
+
+For the derivation and reproducible placement diagnostics:
+
+```bash
+cmake --build build --target boundary_profile
+uv run --locked python scripts/boundary_density_profile.py --out outputs/new_wall_profiles
+uv run --locked python scripts/offset_experiment.py --out outputs/new_offset_comparison
+```
+
+These tools measure alternative placements; they never alter production defaults.
+The chosen default was reviewed after static diagnostics and controlled dynamics.
+Reaction impulse/torque accounting and dynamic circles are subsequent milestones.
