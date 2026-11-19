@@ -63,7 +63,11 @@ void store_history(const Particles &p, const std::vector<double> &accumulated, d
         history[i] = scale * p.density_ratio[i] * accumulated[i];
 }
 
-// Eq. 8 and Algorithms 2/3 after eliminating rho_i and one dt factor.
+// Eq. 8 and Algorithms 2/3 in area-normalized form: alpha=rho_i/(rho0² D_i)
+// and c_i=dt*rho0*delta_kappa_i/rho_i. Density kappa has dt^-2, whereas
+// divergence kappa_v has dt^-1. With r_density=s+dt*d-1 and r_div=dt*d,
+// both stages therefore use delta_c=relaxation*r/(dt*D). Boundary terms are
+// already in D and the velocity operator; no independent wall pressure is added.
 void pressure_coefficients(const SphOperators &geometry, const std::vector<double> &residual,
                            double dt, double relaxation, std::vector<double> &coefficients,
                            std::vector<double> &accumulated) {

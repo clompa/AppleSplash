@@ -18,6 +18,7 @@ void near(double actual, double expected, double tolerance, const char *message)
 Config scene() {
     Config c;
     c.spacing = 0.025;
+    c.boundary_spacing = 0.025;
     c.support_radius = 0.1;
     c.block = {{0.4, 0.4}, {0.7, 0.7}};
     c.gravity.setZero();
@@ -31,7 +32,8 @@ Config scene() {
  * No production density/rate/factor/correction helper constructs the expectation.
  */
 Positions paper_iteration(const Config &c, const Particles &p, double dt, bool density,
-                          std::vector<double> *stiffness = nullptr) {
+                          std::vector<double> *stiffness = nullptr,
+                          const BoundarySamples *boundary = nullptr) {
     const std::size_t n = p.position.size();
     CubicSpline2D kernel(c.support_radius);
     const double mass = c.mass() / c.slice_depth;
@@ -46,6 +48,18 @@ Positions paper_iteration(const Config &c, const Particles &p, double dt, bool d
             gradient_sum += gradient;
             gradient_squared += gradient.squaredNorm();
         }
+        // Static Akinci samples contribute Psi'=rho0*V_b in the per-depth mass
+        // convention. They enter the gradient sum, not the neighbor-square term:
+        // their velocities are prescribed zero during this fluid projection.
+        if (boundary)
+            for (std::size_t b = 0; b < boundary->position.size(); ++b) {
+                const Vec2 offset = p.position[i] - boundary->position[b];
+                const double psi = c.rest_density * boundary->volume[b];
+                const Vec2 gradient = psi * kernel.gradient(offset);
+                rho[i] += psi * kernel.value(offset.norm());
+                rate[i] += p.velocity[i].dot(gradient);
+                gradient_sum += gradient;
+            }
         const double alpha = rho[i] / std::max(gradient_sum.squaredNorm() + gradient_squared, 1e-6);
         kappa[i] = density
                        ? std::max(rho[i] + dt * rate[i] - c.rest_density, 0.0) * alpha / (dt * dt)
@@ -58,6 +72,13 @@ Positions paper_iteration(const Config &c, const Particles &p, double dt, bool d
         for (std::size_t j = 0; j < n; ++j)
             expected[i] -= dt * mass * (kappa[i] / rho[i] + kappa[j] / rho[j]) *
                            kernel.gradient(p.position[i] - p.position[j]);
+    // Akinci Eq. 9 with the DFSPH correspondence delta_p=rho_i*kappa_i.
+    // Only the fluid coefficient appears: there is no boundary pressure unknown.
+    if (boundary)
+        for (std::size_t i = 0; i < n; ++i)
+            for (std::size_t b = 0; b < boundary->position.size(); ++b)
+                expected[i] -= dt * c.rest_density * boundary->volume[b] * kappa[i] / rho[i] *
+                               kernel.gradient(p.position[i] - boundary->position[b]);
     return expected;
 }
 void literal_paper_test() {
@@ -81,6 +102,112 @@ void literal_paper_test() {
                      "normalized solver matches literal mass-form paper update");
         }
     }
+}
+
+TankBoundaries distant_contact_segments(Config c, std::size_t count) {
+    // The solver currently requires a tank-contact object. Put its finite segments
+    // far outside the fixture, while the SPH geometry retains the REAL nearby
+    // Akinci walls. This isolates pressure without adding a test-only solver mode.
+    c.tank.min += Vec2(10, 10);
+    c.tank.max += Vec2(10, 10);
+    c.block.min += Vec2(10, 10);
+    c.block.max += Vec2(10, 10);
+    TankBoundaries contact(c);
+    contact.reset_contacts(count);
+    return contact;
+}
+
+void static_boundary_paper_test() {
+    double max_velocity_error = 0.0;
+    int comparisons = 0;
+    for (bool corner : {false, true}) {
+        for (double spacing : {0.025, 0.0125, 0.02}) {
+            for (double depth : {0.7, 2.3}) {
+                auto c = scene();
+                c.tank = {{0, 0}, {1, 1}};
+                c.block = corner ? Box{{0, 0}, {0.15, 0.15}} :
+                                   Box{{0.4, 0}, {0.55, 0.15}};
+                c.boundary_spacing = spacing;
+                // Deliberately over-supported fixture so BOTH cold projections
+                // have a nonzero correction. This is not a production placement.
+                c.boundary_offset_ratio = 0.5;
+                c.slice_depth = depth;
+                Simulation initial(c);
+                auto original = initial.particles();
+                const auto boundary = initial.boundaries();
+                for (std::size_t i = 0; i < original.velocity.size(); ++i)
+                    original.velocity[i] = {corner ? -0.07 : 0.01, -0.1};
+
+                for (bool density : {false, true}) {
+                    for (double dt : {0.001, 0.0005}) {
+                        auto p = original;
+                        SphOperators geometry(c, boundary);
+                        geometry.rebuild(p, boundary);
+                        const auto expected = paper_iteration(c, p, dt, density, nullptr, &boundary);
+                        const auto fluid_only = paper_iteration(c, p, dt, density);
+                        auto contact = distant_contact_segments(c, p.position.size());
+                        StepStats step;
+                        DfsphSolver solver({1e-12, 1e-12, 1.0, 1, 1, 1, false});
+
+                        // One cold, full update is compared with literal per-depth
+                        // masses and Psi, at two dt powers and nonunit slice depths.
+                        const auto stats = density
+                            ? solver.solve_density(p, geometry, contact, dt, c.mass(), step)
+                            : solver.solve_divergence(p, geometry, contact, dt, c.mass(), step);
+                        check(stats.initial_mean > 0 && stats.iterations == 1,
+                              "static wall reference exercises a nonzero cold iteration");
+                        check(step.wall_contacts == 0 && step.contact_kinetic_change == 0,
+                              "geometric contact did not intervene in pressure reference");
+                        double boundary_effect = 0.0;
+                        for (std::size_t i = 0; i < expected.size(); ++i) {
+                            const double error = (p.velocity[i]-expected[i]).norm();
+                            max_velocity_error = std::max(max_velocity_error, error);
+                            near(error, 0.0, 2e-11,
+                                 "static Akinci update matches literal paper coefficients");
+                            boundary_effect += (expected[i]-fluid_only[i]).squaredNorm();
+                            near((p.position[i]-original.position[i]).norm(), 0.0, 0.0,
+                                 "projection holds positions fixed");
+                        }
+                        check(boundary_effect > 1e-8, "fixture actually depends on boundary pressure");
+                        ++comparisons;
+                    }
+                }
+            }
+        }
+    }
+    std::cout << "Static Akinci paper comparisons=" << comparisons
+              << " max velocity error=" << max_velocity_error << " m/s; no contact applied\n";
+}
+
+void static_boundary_floor_test() {
+    auto c = scene();
+    const CubicSpline2D kernel(c.support_radius);
+    BoundarySamples boundary;
+    boundary.position = {{0.5 + c.support_radius - 1e-6, 0.5}};
+    boundary.local_position = boundary.position;
+    boundary.velocity = {Vec2::Zero()};
+    boundary.body_id = {0};
+    boundary.volume = {1/kernel.value(0)}; // Akinci self sum for one boundary sample.
+    Particles p;
+    p.position = {{0.5, 0.5}};
+    p.velocity = {{1, 0}};
+    SphOperators geometry(c, boundary);
+    geometry.rebuild(p, boundary);
+
+    // With no fluid neighbor, D contains only |V_b grad W|². A near-cutoff
+    // interaction exercises the converted mass-denominator floor for a wall term.
+    const Vec2 q = boundary.volume[0] * kernel.gradient(p.position[0]-boundary.position[0]);
+    check(q.squaredNorm() > 0 && q.squaredNorm() < 1e-6/(c.rest_density*c.rest_density),
+          "weak boundary interaction exercises the floor");
+    near(geometry.inverse_diagonal()[0], c.rest_density*c.rest_density/1e-6, 1e-13,
+         "static wall uses the converted denominator floor");
+    const auto expected = paper_iteration(c, p, 0.001, false, nullptr, &boundary);
+    auto contact = distant_contact_segments(c, 1);
+    StepStats step;
+    DfsphSolver solver({1e-30, 1e-30, 1.0, 1, 1, 1, false});
+    solver.solve_divergence(p, geometry, contact, 0.001, c.mass(), step);
+    near((p.velocity[0]-expected[0]).norm(), 0.0, 1e-13, "clamped static wall correction");
+    check(step.wall_contacts == 0, "no contact in weak-wall floor check");
 }
 
 void sparse_and_singular_test() {
@@ -287,6 +414,8 @@ void migration_test() {
 int main() {
     try {
         literal_paper_test();
+        static_boundary_paper_test();
+        static_boundary_floor_test();
         sparse_and_singular_test();
         warm_start_test();
         warm_timestep_and_separation_test();
