@@ -1,28 +1,12 @@
 #pragma once
-#include <Eigen/Core>
+#include "types.h"
 #include <filesystem>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <string>
 
 namespace apple {
-using Vec2 = Eigen::Vector2d;
 using Json = nlohmann::json;
-
-/**
- * @brief Axis-aligned scene bounds in metres, with inclusive containment.
- */
-struct Box {
-    Vec2 min{0.0, 0.0};
-    Vec2 max{2.0, 1.0};
-
-    /**
-     * @brief Test whether a position lies inside or on the box.
-     */
-    bool contains(const Vec2 &p) const {
-        return (p.array() >= min.array()).all() && (p.array() <= max.array()).all();
-    }
-};
 
 /**
  * @brief SI-unit scene, sampling, solver, time, and output parameters.

@@ -1,4 +1,5 @@
 #pragma once
+#include "config.h"
 #include "kernel.h"
 #include "neighbors.h"
 #include <array>

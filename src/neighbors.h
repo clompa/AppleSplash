@@ -1,10 +1,9 @@
 #pragma once
-#include "config.h"
+#include "types.h"
 #include <map>
 #include <vector>
 
 namespace apple {
-using Positions = std::vector<Vec2>;
 
 /**
  * @brief Deterministic 2D uniform-grid neighbor search.
