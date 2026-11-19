@@ -137,8 +137,10 @@ post-advection density are recorded independently. Sparse particles remain in bo
 factors. The legacy exclusion-count output is always zero. Warm starts are enabled
 by default. Accumulated pressure can decrease without becoming negative; Jacobi
 relaxation defaults to 0.25 for the tested scenes. Warm guesses are bounded by
-current local demand, and convergence also checks release of active pressure. See [the numerical-method
-note](docs/numerics.md) for the paper correspondence and measured reason for relaxation.
+current local demand, and convergence also checks release of active pressure.
+The numerical helpers document equation references, units, and normalization.
+Full Jacobi updates were unstable in the accumulated-pressure compression test;
+relaxation 0.25 is the tested default, not a universal convergence guarantee.
 The retired `solver.min_divergence_neighbors` setting must be removed (or zero)
 when rerunning older configurations; historical replay remains supported.
 
@@ -202,8 +204,8 @@ not exercise every later impact or spill event.
   projection applications, not unique physical collisions. Momentum of the fluid
   alone is not conserved under gravity or wall forces.
 
-See [the numerical-method note](docs/numerics.md) for formulas and
-[validation observations](docs/validation.md) for measured results.
+Numerical formulas and assumptions are documented beside the implementation.
+Validation runs save measured results and plots in their output directories.
 
 ## Wall dissipation diagnostics
 
@@ -213,14 +215,13 @@ See [the numerical-method note](docs/numerics.md) for formulas and
 
 This runs paired short/long-tank dam breaks, gravity-free normal impact at three
 timesteps, a free-translation control, and near-wall/free tangential translation.
-It also analyzes retained reference experiments. Read the measured results and
-accounting definitions in [docs/wall_tests.md](docs/wall_tests.md).
+It also analyzes retained reference experiments and writes a report and comparison
+plots into the new output directory.
 
 ## Energy-loss investigation
 
-See [docs/energy_investigation.md](docs/energy_investigation.md) for the operator audit,
-separate density/divergence budgets, tolerance and resolution tests, and analysis
-of the user's 10-second dam break. Reproduce with:
+The investigation records separate density/divergence budgets, tolerance and
+resolution tests, and analysis of retained reference runs. Run it with:
 
 ~~~bash
 ./scripts/run_energy_investigation.sh --no-build --out outputs/energy_investigation_repeat
