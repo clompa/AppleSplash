@@ -29,9 +29,9 @@ struct Config {
     bool adaptive = false;
 
     // Compression-only residual tolerances (fractions, not percentages).
-    double density_tolerance = 1e-5, divergence_tolerance = 1e-5, relaxation = 0.5;
-    int min_density_iterations = 2, min_divergence_iterations = 1, max_iterations = 100;
-    int min_divergence_neighbors = 6;
+    double density_tolerance = 1e-5, divergence_tolerance = 1e-5, relaxation = 0.25;
+    int min_density_iterations = 2, min_divergence_iterations = 1, max_iterations = 200;
+    bool warm_start = true;
 
     // Diagnostic support classification and saved-frame cadence.
     double bulk_support_threshold = 0.95, frame_interval = 0.02;

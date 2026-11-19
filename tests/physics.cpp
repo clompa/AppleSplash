@@ -127,7 +127,9 @@ void projection_test() {
     auto c = small();
     c.block = {{0.3, 0.3}, {0.7, 0.7}};
     c.gravity.setZero();
-    c.max_iterations = 300;
+    // Accumulated-pressure release takes more iterations than the old one-way corrections.
+    // Keep the original residual tolerance while allowing the compressed-block solve to finish.
+    c.max_iterations = 2000;
     Simulation sim(c);
     Vec2 momentum_before = Vec2::Zero();
     for (std::size_t i = 0; i < sim.particles().position.size(); ++i) {
@@ -202,7 +204,6 @@ void finite_wall_test() {
     c.block = {{0.9, 0.8}, {0.95, 0.85}};
     c.gravity.setZero();
     c.initial_dt = 0.001;
-    c.min_divergence_neighbors = 100;
     Simulation spill(c);
     for (auto &x : spill.particles().position)
         x.y() += 0.3;

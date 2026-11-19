@@ -53,8 +53,7 @@ Json diagnostics(const Simulation &sim, double initial_energy) {
             bulk_squared += error * error;
             bulk_div_squared += divergence * divergence;
         }
-        if (static_cast<int>(sim.fluid_neighbors()[i].size()) - 1 < config.min_divergence_neighbors)
-            ++excluded;
+        // Legacy CSV field remains zero: no particle is excluded by neighbor count.
 
         // Track global motion and escaped fluid without deleting particles.
         center += particles.position[i];
@@ -108,10 +107,14 @@ Json diagnostics(const Simulation &sim, double initial_energy) {
         {"density_iterations", step_stats.density.iterations},
         {"divergence_iterations", step_stats.divergence.iterations},
         {"density_initial_residual", step_stats.density.initial_mean},
+        {"density_after_warm_residual", step_stats.density.after_warm_mean},
         {"density_final_residual", step_stats.density.final_mean},
+        {"density_pressure_residual", step_stats.density.final_pressure_mean},
         {"density_max_residual", step_stats.density.final_max},
         {"divergence_initial_residual", step_stats.divergence.initial_mean},
+        {"divergence_after_warm_residual", step_stats.divergence.after_warm_mean},
         {"divergence_final_residual", step_stats.divergence.final_mean},
+        {"divergence_pressure_residual", step_stats.divergence.final_pressure_mean},
         {"divergence_max_residual", step_stats.divergence.final_max},
         {"density_converged", step_stats.density.converged ? 1 : 0},
         {"divergence_converged", step_stats.divergence.converged ? 1 : 0},

@@ -14,7 +14,6 @@ int main() {
         c.max_iterations = 1;
         c.min_density_iterations = 1;
         c.min_divergence_iterations = 1;
-        c.min_divergence_neighbors = 0;
         c.divergence_tolerance = 1e-12;
         Simulation sim(c);
         const auto x = sim.particles().position;

@@ -57,7 +57,21 @@ int main(int argc, char **argv) {
         if (!replay && !smoke && mode != "--live")
             throw std::runtime_error("Unknown viewer mode");
         const std::filesystem::path input = argv[2];
-        const auto c = apple::Config::load(replay ? input / "config.json" : input);
+        // Historical recordings may contain the retired support cutoff. Replay
+        // never advances their physics; migrate only this obsolete setting in memory.
+        auto load_config = [&]() {
+            if (!replay)
+                return apple::Config::load(input);
+            std::ifstream stream(input / "config.json");
+            if (!stream)
+                throw std::runtime_error("Cannot open replay config");
+            apple::Json saved;
+            stream >> saved;
+            if (saved.contains("solver"))
+                saved["solver"].erase("min_divergence_neighbors");
+            return apple::Config::parse(saved);
+        };
+        const auto c = load_config();
         auto sim = std::make_unique<apple::Simulation>(c);
         std::vector<std::pair<double, std::filesystem::path>> frames;
 
@@ -143,6 +157,8 @@ int main(int argc, char **argv) {
                             s.density.iterations, s.divergence.iterations);
                 ImGui::Text("Residuals: %.3g / %.3g", s.density.final_mean,
                             s.divergence.final_mean);
+                ImGui::Text("Pressure/release residuals: %.3g / %.3g",
+                            s.density.final_pressure_mean, s.divergence.final_pressure_mean);
                 ImGui::Text("Converged: %s / %s", s.density.converged ? "yes" : "NO",
                             s.divergence.converged ? "yes" : "NO");
                 ImGui::Text("K = %.5g J | U = %.5g J | delta E = %.5g J", sim->kinetic_energy(),

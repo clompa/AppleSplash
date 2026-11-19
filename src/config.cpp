@@ -125,7 +125,7 @@ Config Config::parse(const Json &input) {
         const auto &section = input.at("solver");
         keys(section, {"type", "density_tolerance", "divergence_tolerance", "relaxation",
                        "min_density_iterations", "min_divergence_iterations", "max_iterations",
-                       "min_divergence_neighbors", "bulk_support_threshold"});
+                       "min_divergence_neighbors", "bulk_support_threshold", "warm_start"});
         if (section.value("type", "dfsph") != "dfsph")
             throw std::runtime_error("Only dfsph is implemented");
         config.density_tolerance = section.value("density_tolerance", config.density_tolerance);
@@ -141,8 +141,10 @@ Config Config::parse(const Json &input) {
         config.min_divergence_iterations =
             section.value("min_divergence_iterations", config.min_divergence_iterations);
         config.max_iterations = section.value("max_iterations", config.max_iterations);
-        config.min_divergence_neighbors =
-            section.value("min_divergence_neighbors", config.min_divergence_neighbors);
+        if (section.value("min_divergence_neighbors", 0) != 0)
+            throw std::runtime_error("min_divergence_neighbors is retired: remove it; DFSPH now "
+                                     "clamps the denominator without excluding particles");
+        config.warm_start = section.value("warm_start", config.warm_start);
         config.bulk_support_threshold =
             section.value("bulk_support_threshold", config.bulk_support_threshold);
     }
@@ -233,8 +235,7 @@ void Config::validate() const {
                 max_iterations >= min_density_iterations &&
                 max_iterations >= min_divergence_iterations,
             "Invalid iteration limits");
-    require(min_divergence_neighbors >= 0 && positive(bulk_support_threshold) &&
-                bulk_support_threshold <= 1.0,
+    require(positive(bulk_support_threshold) && bulk_support_threshold <= 1.0,
             "Invalid support criteria");
     require(positive(frame_interval), "Frame interval must be positive");
 }
@@ -262,7 +263,7 @@ Json Config::json() const {
           {"min_density_iterations", min_density_iterations},
           {"min_divergence_iterations", min_divergence_iterations},
           {"max_iterations", max_iterations},
-          {"min_divergence_neighbors", min_divergence_neighbors},
+          {"warm_start", warm_start},
           {"bulk_support_threshold", bulk_support_threshold}}},
         {"time",
          {{"duration", duration},

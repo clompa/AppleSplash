@@ -118,7 +118,7 @@ errors, and each run saves a fully resolved configuration that can be rerun.
 - `sampling`: particle spacing [m]; optional expected count as an assertion.
 - `kernel`: `cubic_spline_2d` and full support radius [m], defaulting to four spacings.
 - `solver`: relative density/divergence tolerances, Jacobi relaxation, iteration
-  limits, and support criteria. Only DFSPH is currently implemented.
+  limits, warm starts, and diagnostic support criteria. Only DFSPH is currently implemented.
 - `time`: duration, initial/min/max timestep [s], adaptive flag, and CFL factor.
 - `output`: particle-frame interval [s] and frame enable flag. Diagnostics are
   recorded at every step, including the initial state.
@@ -131,11 +131,16 @@ from both spacing and display radius; smoothing length is half the support radiu
 
 Solver tolerances are **fractions, not percentages**. Density stopping measures the
 mean positive predicted relative density error. Divergence stopping measures mean
-positive `dt * density_rate / rest_density` over eligible particles. These are not
+positive `dt * density_rate / rest_density` over all fluid particles. These are not
 maximum-error guarantees or bounds on expansion. Maximum residuals and actual
-post-advection density are recorded independently. Sparse particles with fewer
-than six other fluid neighbors are excluded from divergence projection by default;
-the exclusion count and uncensored divergence remain available.
+post-advection density are recorded independently. Sparse particles remain in both solves; a denominator floor limits singular local
+factors. The legacy exclusion-count output is always zero. Warm starts are enabled
+by default. Accumulated pressure can decrease without becoming negative; Jacobi
+relaxation defaults to 0.25 for the tested scenes. Warm guesses are bounded by
+current local demand, and convergence also checks release of active pressure. See [the numerical-method
+note](docs/numerics.md) for the paper correspondence and measured reason for relaxation.
+The retired `solver.min_divergence_neighbors` setting must be removed (or zero)
+when rerunning older configurations; historical replay remains supported.
 
 Fixed mode uses `initial_dt` (shortening only the final step). Adaptive mode bounds
 step growth, velocity displacement, and gravity acceleration; it stops if a

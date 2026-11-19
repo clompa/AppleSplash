@@ -45,12 +45,12 @@
     "type": "dfsph",
     "density_tolerance": 1e-05,
     "divergence_tolerance": 1e-05,
-    "relaxation": 0.5,
+    "relaxation": 0.25,
     "min_density_iterations": 2,
     "min_divergence_iterations": 1,
     "max_iterations": 200,
-    "min_divergence_neighbors": 6,
-    "bulk_support_threshold": 0.95
+    "bulk_support_threshold": 0.95,
+    "warm_start": true
   },
   "time": {
     "duration": 2,
