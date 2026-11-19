@@ -24,6 +24,8 @@ for name, spacing, dt in [("dam_coarse", 0.025, 0.001), ("dam_half_dt", 0.025, 0
     c = json.loads(json.dumps(base))
     c["sampling"] = {"particle_spacing": spacing}
     c["kernel"]["support_radius"] = 4 * spacing
+    # Explicitly refine the boundary along with the fluid in this comparison.
+    c["boundaries"]["sample_spacing"] = spacing
     c["time"].update(duration=args.duration, initial_dt=dt, adaptive=name == "dam_adaptive")
     c["output"]["frame_interval"] = args.duration
     if name == "hydrostatic":

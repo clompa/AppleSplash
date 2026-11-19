@@ -70,6 +70,7 @@ def main():
     base["sampling"]={"particle_spacing":0.025,"expected_particle_count":144}
     base["fluid"].update(rest_density=1000,slice_depth=1,gravity=[0,0])
     base["kernel"]["support_radius"]=0.1
+    base["boundaries"]["sample_spacing"]=0.025
     base["time"].update(initial_dt=0.00025,min_dt=1e-6,max_dt=0.001,duration=0.8,adaptive=False)
     base["solver"].update(density_tolerance=1e-5,divergence_tolerance=2.5e-6,relaxation=0.5)
     base["output"]["write_frames"]=True
@@ -84,6 +85,7 @@ def main():
     for spacing in [0.0125,0.00625]:
         c=json.loads(json.dumps(base));c["sampling"]={"particle_spacing":spacing}
         c["kernel"]["support_radius"]=4*spacing
+        c["boundaries"]["sample_spacing"]=spacing
         cases[f"spacing_{spacing}"]=c
     for relaxation in [0.25,0.75]:
         c=json.loads(json.dumps(base));c["solver"]["relaxation"]=relaxation

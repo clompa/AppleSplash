@@ -83,6 +83,7 @@ def main():
     base = json.loads((ROOT / "configs/dam_break.json").read_text())
     base["sampling"] = {"particle_spacing": 0.025}
     base["kernel"]["support_radius"] = 0.1
+    base["boundaries"]["sample_spacing"] = 0.025
     base["time"].update(duration=0.8, adaptive=False, initial_dt=0.001)
     base["output"].update(frame_interval=0.02, write_frames=True)
     cases = {}

@@ -60,6 +60,8 @@ if(BUILD_TESTING)
   if(Python3_Interpreter_FOUND)
     add_test(NAME experiment_workflow COMMAND "${Python3_EXECUTABLE}"
       "${CMAKE_SOURCE_DIR}/tests/experiment_workflow.py" "$<TARGET_FILE:dam_break>")
+    add_test(NAME managed_experiment COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_SOURCE_DIR}/tests/managed_experiment.py" "$<TARGET_FILE:dam_break>")
   endif()
 endif()
 if(APPLE_BUILD_VIEWER)

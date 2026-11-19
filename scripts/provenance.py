@@ -9,7 +9,7 @@ import sys
 root = Path(__file__).resolve().parents[1]
 run, build = map(Path, sys.argv[1:3])
 files = [root / n for n in ("CMakeLists.txt", "pyproject.toml", "uv.lock", "PROJECT_MANIFEST.md", "README.md", ".clang-format")]
-for folder in ("src", "apps", "scripts", "configs", "tests", "docs"):
+for folder in ("src", "apps", "scripts", "configs", "experiments", "tests", "docs"):
     files.extend(p for p in (root / folder).rglob("*") if p.is_file() and "__pycache__" not in p.parts)
 hashes = {}
 for file in files:
