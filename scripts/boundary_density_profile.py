@@ -72,7 +72,7 @@ def plot_reference(directory):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", type=Path, default=ROOT / "configs/dam_break.json")
+    parser.add_argument("--config", type=Path, default=ROOT / "experiments/dam_break.json")
     parser.add_argument("--binary", type=Path, default=ROOT / "build/boundary_profile")
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()

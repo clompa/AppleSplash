@@ -80,7 +80,7 @@ def main():
     out = args.out or ROOT / "outputs" / ("walls_" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S"))
     out.mkdir(parents=True, exist_ok=False)
     (out / "plots").mkdir()
-    base = json.loads((ROOT / "configs/dam_break.json").read_text())
+    base = json.loads((ROOT / "experiments/dam_break.json").read_text())
     base["sampling"] = {"particle_spacing": 0.025}
     base["kernel"]["support_radius"] = 0.1
     base["boundaries"]["sample_spacing"] = 0.025

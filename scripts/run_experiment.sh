@@ -7,7 +7,7 @@ if [[ $# -gt 2 || "${1:-}" == --* ]]; then
   echo "Usage: $0 [--no-build] [CONFIG.json] [NEW_OUTPUT_DIRECTORY]" >&2
   exit 2
 fi
-config="${1:-$root/configs/dam_break.json}"
+config="${1:-$root/experiments/dam_break.json}"
 run="${2:-$root/outputs/dam_break_$(date -u +%Y%m%dT%H%M%S)_$$}"
 # Check the same directory whether or not the caller includes a trailing slash.
 while [[ "$run" != / && "$run" == */ ]]; do run="${run%/}"; done

@@ -9,4 +9,4 @@ if [[ ! -x "$BUILD_DIR/dam_viewer" ]]; then
   echo "Viewer not found. Build with APPLE_BUILD_VIEWER=ON first." >&2
   exit 1
 fi
-exec "$BUILD_DIR/dam_viewer" --live "${1:-$root/configs/dam_break.json}"
+exec "$BUILD_DIR/dam_viewer" --live "${1:-$root/experiments/dam_break.json}"

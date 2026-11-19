@@ -18,7 +18,7 @@ parser.add_argument("--duration", type=float, default=0.5)
 args = parser.parse_args()
 out = args.out or root / "outputs" / ("validation_" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S_%f"))
 out.mkdir(parents=True, exist_ok=False)
-base = json.loads((root / "configs/dam_break.json").read_text())
+base = json.loads((root / "experiments/dam_break.json").read_text())
 results = {}
 for name, spacing, dt in [("dam_coarse", 0.025, 0.001), ("dam_half_dt", 0.025, 0.0005), ("dam_fine", 0.0125, 0.001), ("hydrostatic", 0.025, 0.001), ("dam_adaptive", 0.025, 0.001)]:
     c = json.loads(json.dumps(base))
