@@ -128,6 +128,33 @@ def main():
         assert launch(config, str(empty) + "/").returncode != 0
         assert not list(empty.iterdir())
 
+        # Isolate plot dispatch from uv/dependency installation: the existing
+        # plotting wrapper must receive this run, in either option order.
+        mock_bin = work / "mock bin"
+        mock_bin.mkdir()
+        mock_uv = mock_bin / "uv"
+        mock_uv.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$PLOT_CALL_LOG"\n')
+        mock_uv.chmod(0o755)
+        plot_log = work / "plot call.txt"
+        plot_env = dict(env, PATH=str(mock_bin) + os.pathsep + env["PATH"],
+                        PLOT_CALL_LOG=str(plot_log))
+        for index, flags in enumerate((["--plot", "--no-build"], ["--no-build", "--plot"])):
+            plotted = work / f"plotted {index}"
+            result = subprocess.run(
+                [str(root / "scripts/run_experiment.sh"), *flags, str(config), str(plotted)],
+                cwd=work, env=plot_env, text=True, capture_output=True)
+            assert result.returncode == 0, result.stdout + result.stderr
+            assert plot_log.read_text().splitlines()[-1] == str(plotted)
+            plot_log.unlink()
+
+        # A simulator failure must preserve its exit status and skip plotting.
+        result = subprocess.run(
+            [str(root / "scripts/run_experiment.sh"), "--plot", "--no-build",
+             str(work / "missing.json"), str(work / "failed plot")],
+            cwd=work, env=plot_env, text=True, capture_output=True)
+        assert result.returncode != 0
+        assert not plot_log.exists()
+
         # Initialization failure must not leave a provenance-only output directory.
         failed = work / "failed run"
         result = launch(work / "missing.json", str(failed) + "/")

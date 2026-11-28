@@ -60,12 +60,13 @@ for the headless simulator.
 
 ```bash
 ./scripts/build.sh
-./scripts/run_experiment.sh experiments/reference_cases/dam_break.json outputs/my_dam_break
-./scripts/plot_experiment.sh outputs/my_dam_break
+./scripts/run_experiment.sh --plot experiments/reference_cases/dam_break.json outputs/my_dam_break
 ```
 
 The launcher checks the build on each invocation; CMake recompiles only what
-changed. To skip that check when only changing JSON parameters:
+changed. Optional `--plot` generates plots in the run's `plots/` directory after a
+successful simulation. It can be combined with `--no-build` in either order.
+To skip the build check when only changing JSON parameters:
 
 ```bash
 ./scripts/run_experiment.sh --no-build experiments/reference_cases/dam_break.json outputs/another_run/
