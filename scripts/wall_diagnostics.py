@@ -20,7 +20,10 @@ def analyze(run):
     data = np.atleast_1d(np.genfromtxt(run / "diagnostics.csv", delimiter=",", names=True))
     energy0 = float(data["total_energy"][0])
     contact = np.cumsum(data["contact_delta_ke"])
-    pressure = np.cumsum(data["density_projection_delta_ke"] + data["divergence_projection_delta_ke"]) - contact
+    # Historical files have contact only inside projections. A density-only run
+    # can also apply standalone post-advection contact; do not subtract that twice.
+    post_contact = data["post_advection_contact_delta_ke"] if "post_advection_contact_delta_ke" in data.dtype.names else 0
+    pressure = np.cumsum(data["density_projection_delta_ke"] + data["divergence_projection_delta_ke"] + post_contact) - contact
     gx, gy = config["fluid"]["gravity"]
     px = np.r_[data["momentum_x"][0], data["momentum_x"][:-1]]
     py = np.r_[data["momentum_y"][0], data["momentum_y"][:-1]]

@@ -137,7 +137,8 @@ Config Config::parse(const Json &input) {
         const auto &section = input.at("solver");
         keys(section, {"type", "density_tolerance", "divergence_tolerance", "relaxation",
                        "min_density_iterations", "min_divergence_iterations", "max_iterations",
-                       "min_divergence_neighbors", "bulk_support_threshold", "warm_start"});
+                       "min_divergence_neighbors", "bulk_support_threshold", "warm_start",
+                       "divergence_correction"});
         if (section.value("type", "dfsph") != "dfsph")
             throw std::runtime_error("Only dfsph is implemented");
         config.density_tolerance = section.value("density_tolerance", config.density_tolerance);
@@ -157,6 +158,9 @@ Config Config::parse(const Json &input) {
             throw std::runtime_error("min_divergence_neighbors is retired: remove it; DFSPH now "
                                      "clamps the denominator without excluding particles");
         config.warm_start = section.value("warm_start", config.warm_start);
+        if (section.contains("divergence_correction") && !section.at("divergence_correction").is_boolean())
+            throw std::runtime_error("divergence_correction must be a boolean");
+        config.divergence_correction = section.value("divergence_correction", config.divergence_correction);
         config.bulk_support_threshold =
             section.value("bulk_support_threshold", config.bulk_support_threshold);
     }
@@ -290,6 +294,7 @@ Json Config::json() const {
           {"min_divergence_iterations", min_divergence_iterations},
           {"max_iterations", max_iterations},
           {"warm_start", warm_start},
+          {"divergence_correction", divergence_correction},
           {"bulk_support_threshold", bulk_support_threshold}}},
         {"time",
          {{"duration", duration},

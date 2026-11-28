@@ -24,6 +24,8 @@ struct StepStats {
     ProjectionStats density, divergence;
     std::size_t wall_contacts = 0;
     double contact_kinetic_change = 0.0, wall_crossing_depth = 0.0;
+    // Standalone contact when divergence pressure is disabled; not projection work.
+    double post_advection_contact_kinetic_change = 0.0;
     Vec2 contact_impulse{0.0, 0.0};
 };
 

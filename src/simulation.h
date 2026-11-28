@@ -5,7 +5,7 @@
 namespace apple {
 /**
  * @brief Single-threaded 2D fluid solver with fixed tank boundaries.
- * A step predicts gravity, corrects density, advects, then corrects divergence.
+ * A step predicts gravity, corrects density, advects, then optionally corrects divergence.
  * The explicit wall-velocity constraint is additional to the SPH pressure response.
  */
 class Simulation {

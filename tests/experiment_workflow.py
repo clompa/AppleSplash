@@ -53,7 +53,7 @@ def main():
                 rows = [{key: float(value) if value else None for key, value in row.items()}
                         for row in csv.DictReader(stream)]
             steps = [row for row in rows if row["step"] > 0]
-            assert all(math.isclose(row["density_contact_delta_ke"] + row["divergence_contact_delta_ke"],
+            assert all(math.isclose(row["density_contact_delta_ke"] + row["divergence_contact_delta_ke"] + row["post_advection_contact_delta_ke"],
                                     row["contact_delta_ke"], rel_tol=1e-10, abs_tol=1e-12)
                        for row in rows)
 
@@ -92,6 +92,26 @@ def main():
                 near(solver + "_nonconverged_steps",
                      sum(row[solver + "_converged"] == 0 for row in rows))
             return summary
+
+        # Density-only recordings retain raw measurements, but mark an unexecuted
+        # divergence solver as n/a and never count it as a failed solve.
+        density_only_config = work / "density_only.json"
+        disabled = json.loads(config.read_text())
+        disabled["solver"] = {"divergence_correction": False}
+        density_only_config.write_text(json.dumps(disabled))
+        density_only_run = work / "density only"
+        result_off = launch(density_only_config, density_only_run)
+        assert result_off.returncode == 0, result_off.stdout + result_off.stderr
+        off_summary = check_summary(density_only_run, result_off.stdout)
+        assert off_summary["divergence_correction"] is False
+        assert off_summary["divergence_nonconverged_steps"] == 0
+        assert "convergence n/a" in result_off.stdout
+        with (density_only_run / "diagnostics.csv").open() as stream:
+            for row in csv.DictReader(stream):
+                assert row["divergence_converged"] == ""
+                assert row["divergence_pressure_residual"] == ""
+                assert float(row["divergence_iterations"]) == 0
+                assert float(row["divergence_projection_delta_ke"]) == 0
 
         # Zero initial energy must produce n/a rather than divide by zero.
         check_summary(run, result.stdout)

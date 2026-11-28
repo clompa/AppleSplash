@@ -131,6 +131,8 @@ int main(int argc, char **argv) {
         polyscope::state::userCallback = [&]() {
             ImGui::Text("%s | t = %.6f s", replay ? "Recorded replay" : "Live (not recorded)",
                         current.time);
+            if (!c.divergence_correction)
+                ImGui::Text("Density-only DFSPH: divergence correction disabled");
             ImGui::Checkbox("Play", &playing);
             bool changed = false;
             if (replay) {
@@ -169,11 +171,17 @@ int main(int argc, char **argv) {
                 const auto &s = sim->stats();
                 ImGui::Text("dt = %.6g | density iterations = %d | divergence = %d", s.dt,
                             s.density.iterations, s.divergence.iterations);
-                ImGui::Text("Residuals: %.3g / %.3g", s.density.final_mean,
-                            s.divergence.final_mean);
-                ImGui::Text("Pressure/release residuals: %.3g / %.3g",
-                            s.density.final_pressure_mean, s.divergence.final_pressure_mean);
+                if (c.divergence_correction) {
+                    ImGui::Text("Residuals: %.3g / %.3g", s.density.final_mean,
+                                s.divergence.final_mean);
+                    ImGui::Text("Pressure/release residuals: %.3g / %.3g",
+                                s.density.final_pressure_mean, s.divergence.final_pressure_mean);
+                } else {
+                    ImGui::Text("Density residual: %.3g | pressure/release: %.3g",
+                                s.density.final_mean, s.density.final_pressure_mean);
+                }
                 ImGui::Text("Converged: %s / %s", s.density.converged ? "yes" : "NO",
+                            !c.divergence_correction ? "n/a (disabled)" :
                             s.divergence.converged ? "yes" : "NO");
                 ImGui::Text("K = %.5g J | U = %.5g J | delta E = %.5g J", sim->kinetic_energy(),
                             sim->potential_energy(),

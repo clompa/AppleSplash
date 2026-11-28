@@ -68,7 +68,12 @@ Json diagnostics(const Simulation &sim, double initial_energy) {
     const double kinetic = sim.kinetic_energy(), potential = sim.potential_energy();
     const auto &step_stats = sim.stats();
 
-    // These keys define the diagnostic CSV schema; null denotes unavailable bulk data.
+    // A skipped solver has no convergence residual; raw particle divergence above
+    // is still measured. CSV nulls become blank cells, not invented zero residuals.
+    auto divergence_solver_value = [&](double value) -> Json {
+        return config.divergence_correction ? Json(value) : Json(nullptr);
+    };
+    // These keys define the diagnostic CSV schema; null denotes unavailable data.
     Json values = {
         {"step", sim.step_count()},
         {"time", sim.time()},
@@ -106,22 +111,25 @@ Json diagnostics(const Simulation &sim, double initial_energy) {
         {"divergence_excluded_particles", excluded},
         {"density_iterations", step_stats.density.iterations},
         {"divergence_iterations", step_stats.divergence.iterations},
+        {"divergence_correction", config.divergence_correction ? 1 : 0},
         {"density_initial_residual", step_stats.density.initial_mean},
         {"density_after_warm_residual", step_stats.density.after_warm_mean},
         {"density_final_residual", step_stats.density.final_mean},
         {"density_pressure_residual", step_stats.density.final_pressure_mean},
         {"density_max_residual", step_stats.density.final_max},
-        {"divergence_initial_residual", step_stats.divergence.initial_mean},
-        {"divergence_after_warm_residual", step_stats.divergence.after_warm_mean},
-        {"divergence_final_residual", step_stats.divergence.final_mean},
-        {"divergence_pressure_residual", step_stats.divergence.final_pressure_mean},
-        {"divergence_max_residual", step_stats.divergence.final_max},
+        {"divergence_initial_residual", divergence_solver_value(step_stats.divergence.initial_mean)},
+        {"divergence_after_warm_residual", divergence_solver_value(step_stats.divergence.after_warm_mean)},
+        {"divergence_final_residual", divergence_solver_value(step_stats.divergence.final_mean)},
+        {"divergence_pressure_residual", divergence_solver_value(step_stats.divergence.final_pressure_mean)},
+        {"divergence_max_residual", divergence_solver_value(step_stats.divergence.final_max)},
         {"density_converged", step_stats.density.converged ? 1 : 0},
-        {"divergence_converged", step_stats.divergence.converged ? 1 : 0},
+        {"divergence_converged", config.divergence_correction ?
+            Json(step_stats.divergence.converged ? 1 : 0) : Json(nullptr)},
         {"density_projection_delta_ke", step_stats.density.kinetic_change},
         {"density_contact_delta_ke", step_stats.density.contact_kinetic_change},
         {"divergence_contact_delta_ke", step_stats.divergence.contact_kinetic_change},
         {"divergence_projection_delta_ke", step_stats.divergence.kinetic_change},
+        {"post_advection_contact_delta_ke", step_stats.post_advection_contact_kinetic_change},
         {"speed_max", speed_max},
         {"courant_number", step_stats.dt * speed_max / config.spacing},
         {"center_x", center.x()},
@@ -316,7 +324,7 @@ void Recorder::record(const Simulation &sim) {
     // Preserve failures even if later timesteps converge again.
     if (!sim.stats().density.converged)
         ++density_failures_;
-    if (!sim.stats().divergence.converged)
+    if (sim.config().divergence_correction && !sim.stats().divergence.converged)
         ++divergence_failures_;
     const double penetration = j.at("wall_penetration_max").get<double>();
     max_wall_penetration_ = std::max(max_wall_penetration_, penetration);
@@ -354,6 +362,7 @@ Json Recorder::finish(const Simulation &sim, const std::string &error) {
               {"steps", sim.step_count()},
               {"density_nonconverged_steps", density_failures_},
               {"divergence_nonconverged_steps", divergence_failures_},
+              {"divergence_correction", sim.config().divergence_correction},
               {"wall_penetration_steps", wall_failures_},
               {"max_wall_penetration", max_wall_penetration_},
               {"wall_corrections", 0},
@@ -394,6 +403,8 @@ void print_run_summary(std::ostream &out, const Json &summary) {
     std::ostringstream text;
     text << std::fixed << std::setprecision(3);
     text << "\nExperiment summary: " << summary.at("status").get<std::string>() << '\n';
+    if (!summary.value("divergence_correction", true))
+        text << "  Divergence correction: disabled (density-only DFSPH; convergence n/a)\n";
     text << "  Simulated: " << summary.at("time").get<double>()
          << " s | steps: " << summary.at("steps")
          << " | particles: " << summary.at("particle_count")

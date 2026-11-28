@@ -190,6 +190,9 @@ errors, and each run saves a fully resolved configuration that can be rerun.
 - `kernel`: `cubic_spline_2d` and full support radius [m], defaulting to four spacings.
 - `solver`: relative density/divergence tolerances, Jacobi relaxation, iteration
   limits, warm starts, and diagnostic support criteria. Only DFSPH is currently implemented.
+  `divergence_correction` defaults to `true`. Set it to `false` for density-only
+  DFSPH; density correction and geometric wall contact remain enabled. Raw divergence
+  is still recorded, while disabled solver residuals and convergence are unavailable.
 - `time`: duration, initial/min/max timestep [s], adaptive flag, and CFL factor.
 - `output`: particle-frame interval [s] and frame enable flag. Diagnostics are
   recorded at every step, including the initial state.

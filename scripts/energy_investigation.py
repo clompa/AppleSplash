@@ -25,6 +25,7 @@ def measure(run):
     split="density_contact_delta_ke" in d.dtype.names
     dc=float(d["density_contact_delta_ke"].sum()) if split else None
     vc=float(d["divergence_contact_delta_ke"].sum()) if split else None
+    post=d["post_advection_contact_delta_ke"] if "post_advection_contact_delta_ke" in d.dtype.names else 0
     summary=json.loads((run/"summary.json").read_text())
     result={"status":summary["status"],"time_s":float(d["time"][-1]),
         "energy_change_percent":float(100*d["energy_change"][-1]/abs(e0)),
@@ -32,7 +33,8 @@ def measure(run):
         "contact_J":contact,"density_contact_J":dc,"divergence_contact_J":vc,
         "density_excluding_contact_J":density-dc if split else None,
         "divergence_excluding_contact_J":divergence-vc if split else None,
-        "phase_contact_closure_error_J":float(np.max(np.abs(d["density_contact_delta_ke"]+d["divergence_contact_delta_ke"]-d["contact_delta_ke"]))) if split else None,
+        "post_advection_contact_J":float(np.sum(post)),
+        "phase_contact_closure_error_J":float(np.max(np.abs(d["density_contact_delta_ke"]+d["divergence_contact_delta_ke"]+post-d["contact_delta_ke"]))) if split else None,
         "peak_compression":float(d["compression_max"].max()),
         "density_nonconverged_steps":summary["density_nonconverged_steps"],
         "divergence_nonconverged_steps":summary["divergence_nonconverged_steps"],

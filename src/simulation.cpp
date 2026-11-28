@@ -88,9 +88,26 @@ void Simulation::step() {
     stats_.density = project_density(stats_.dt);
     advect_positions(stats_.dt);
 
-    // Lines 16-21: one geometry rebuild, then Algorithm 2 at the new positions.
+    // Lines 16-20: rebuild at the new positions in BOTH modes.
     prepare_geometry();
-    stats_.divergence = project_divergence(stats_.dt);
+    if (config_.divergence_correction) {
+        // Full DFSPH: Algorithm 2 corrects velocities AND applies post-advection
+        // wall contact internally. Keep this path unchanged.
+        stats_.divergence = project_divergence(stats_.dt);
+    } else {
+        // Density-only variant: skip divergence PRESSURE, but retain wall contact.
+        // The divergence solver normally applies this contact itself; skipping its
+        // call must not remove that wall protection. With no pressure updates in
+        // between, one contact application suffices here.
+        const double contact_before = stats_.contact_kinetic_change;
+        walls_.constrain_velocity(particles_, stats_.dt, false, stats_);
+        stats_.post_advection_contact_kinetic_change =
+            stats_.contact_kinetic_change - contact_before;
+
+        // Disabling correction must not disable measurement: refresh rates after
+        // contact so recorded per-particle divergence reflects the final velocities.
+        update_rates();
+    }
 
     // Reject invalid state, then commit the clock and timing diagnostics.
     for (const auto &v : particles_.velocity)
