@@ -24,6 +24,18 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def named_configs():
+    """Find runnable configs; reference cases own shared names such as dam_break."""
+    configs = {}
+    for folder in ("reference_cases", "clompa_experiments"):
+        base = ROOT / "experiments" / folder
+        for path in sorted(base.rglob("*.json")):
+            # Legacy inputs contain retired settings and remain an archive only.
+            if "legacy" not in path.relative_to(base).parts:
+                configs.setdefault(path.stem, path)
+    return configs
+
+
 def now():
     return datetime.now(timezone.utc).isoformat()
 
@@ -66,7 +78,10 @@ def worker(run):
 
 
 def launch(args):
-    config = (args.config or ROOT / "experiments" / (args.experiment_id + ".json")).resolve()
+    config = args.config or named_configs().get(args.experiment_id)
+    if config is None:
+        raise RuntimeError(f"Unknown experiment: {args.experiment_id}; use list or --config")
+    config = config.resolve()
     if not config.is_file():
         raise RuntimeError(f"Config does not exist: {config}")
     json.loads(config.read_text())  # Reject malformed JSON before acquiring a run folder.
@@ -147,9 +162,10 @@ def main():
     parser.add_argument("--no-build", action="store_true", help="Use the existing build explicitly")
     args = parser.parse_args()
     if args.action == "list":
-        for path in sorted((ROOT / "experiments").glob("*.json")):
+        for name, path in sorted(named_configs().items()):
             c = json.loads(path.read_text())
-            print(f"{path.stem}: {c['time']['duration']} s, fluid dx={c['sampling']['particle_spacing']} m")
+            print(f"{name}: {c['time']['duration']} s, fluid dx={c['sampling']['particle_spacing']} m"
+                  f" ({path.relative_to(ROOT)})")
         return 0
     if not args.experiment_id or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", args.experiment_id):
         parser.error("Provide an experiment ID containing only letters, numbers, underscores or hyphens")

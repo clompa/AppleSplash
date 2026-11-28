@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def make_cases():
     """Specify physical scenes independently of the production example defaults."""
-    base = json.loads((ROOT / "experiments/dam_break.json").read_text())
+    base = json.loads((ROOT / "experiments/clompa_experiments/dam_break.json").read_text())
     base["sampling"] = {"particle_spacing": 0.025}
     base["kernel"]["support_radius"] = 0.1
     base["boundaries"]["sample_spacing"] = 0.025

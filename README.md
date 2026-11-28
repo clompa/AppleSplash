@@ -13,13 +13,18 @@ local compression peak above the regression threshold; measured results appear b
 
 ## Named experiments
 
-All current simulation settings live in `experiments/`. `dam_break.json` is the
-default example and the numbered files define the validation runs, all with an
-explicit 1.3 offset. The unchanged historical `legacy/long_dam_break.json` is an
-archive: it contains retired solver settings and must be migrated before rerunning.
-It is excluded from the named experiment list.
-Run one experiment at a time; the representative case is intended after reviewing
-controlled cases. Existing IDs are never overwritten.
+Ready-to-run examples live in `experiments/reference_cases/`:
+`dam_break.json` (3,000 particles, 3 s, 2 m side walls), `hydrostatic.json`
+and `hydrostatic_half_dt.json` (5 s each). All explicitly enable divergence
+correction and use the 1.3 boundary offset. `dam_break` selects the default example.
+
+Original numbered runs and other configs live in `experiments/clompa_experiments/`;
+their values are unchanged. Its `legacy/long_dam_break.json` contains retired
+solver settings and must be migrated before rerunning; it is excluded from the
+named experiment list. The launcher discovers both folders and prefers reference
+cases for shared names; `--config` selects any specific file. The disabled
+hydrostatic config matches `hydrostatic_half_dt.json`. Run one experiment
+at a time. Existing output IDs are never overwritten.
 
 ```bash
 python3 scripts/experiment.py list
@@ -55,7 +60,7 @@ for the headless simulator.
 
 ```bash
 ./scripts/build.sh
-./scripts/run_experiment.sh experiments/dam_break.json outputs/my_dam_break
+./scripts/run_experiment.sh experiments/reference_cases/dam_break.json outputs/my_dam_break
 ./scripts/plot_experiment.sh outputs/my_dam_break
 ```
 
@@ -63,13 +68,13 @@ The launcher checks the build on each invocation; CMake recompiles only what
 changed. To skip that check when only changing JSON parameters:
 
 ```bash
-./scripts/run_experiment.sh --no-build experiments/dam_break.json outputs/another_run/
+./scripts/run_experiment.sh --no-build experiments/reference_cases/dam_break.json outputs/another_run/
 ```
 
 `--no-build` is accepted as the first argument by every shell script:
 
 ```bash
-./scripts/view_live.sh --no-build experiments/dam_break.json
+./scripts/view_live.sh --no-build experiments/reference_cases/dam_break.json
 ./scripts/view_experiment.sh --no-build outputs/my_dam_break
 ./scripts/run_validation.sh --no-build
 ./scripts/plot_experiment.sh --no-build outputs/my_dam_break
@@ -105,7 +110,7 @@ EIGEN_ROOT=/path/to/eigen ./scripts/build.sh
 # Or configure CMake directly (Eigen source trees need no installation):
 cmake -S . -B build -DEIGEN_ROOT=/path/to/eigen -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel 2
-./build/dam_break experiments/dam_break.json outputs/manual_run
+./build/dam_break experiments/reference_cases/dam_break.json outputs/manual_run
 ```
 
 Without `EIGEN_ROOT`, direct CMake uses an installed `Eigen3` package. An explicitly
@@ -123,7 +128,7 @@ cache on demand. You can also run `uv sync --locked` yourself.
 
 ```bash
 # Interactive simulation: starts paused, with play / single step / reset.
-./scripts/view_live.sh experiments/dam_break.json
+./scripts/view_live.sh experiments/reference_cases/dam_break.json
 # Inspect a headless experiment without rerunning its physics.
 ./scripts/view_experiment.sh outputs/my_dam_break
 ```
@@ -135,7 +140,7 @@ An existing checkout can be supplied with `-DPOLYSCOPE_ROOT=/path/to/polyscope`:
 ```bash
 BUILD_DIR=build-viewer ./scripts/build.sh -DAPPLE_BUILD_VIEWER=ON \
   -DPOLYSCOPE_ROOT=/path/to/polyscope
-./build-viewer/dam_viewer --live experiments/dam_break.json
+./build-viewer/dam_viewer --live experiments/reference_cases/dam_break.json
 ./build-viewer/dam_viewer --replay outputs/my_dam_break
 ```
 
@@ -172,7 +177,7 @@ separate workflow. Copy the MP4 to your local machine to play it.
 
 ## Configuration
 
-Edit `experiments/dam_break.json`. Missing parameters use defaults, unknown keys are
+Edit `experiments/reference_cases/dam_break.json`. Missing parameters use defaults, unknown keys are
 errors, and each run saves a fully resolved configuration that can be rerun.
 
 - `scene`: tank and initial fluid-block bounds; initial velocity.

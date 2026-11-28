@@ -66,7 +66,7 @@ def main():
     p.add_argument("--binary",type=Path,default=ROOT/"build/dam_break")
     p.add_argument("--resume",action="store_true",help="Reuse matching completed configurations; do not rerun them")
     a=p.parse_args();a.out.mkdir(parents=True,exist_ok=a.resume)
-    base=json.loads((ROOT/"experiments/dam_break.json").read_text())
+    base=json.loads((ROOT/"experiments/clompa_experiments/dam_break.json").read_text())
     base["scene"]={"tank":{"min":[0,0],"max":[1,2]},
                    "fluid_block":{"min":[0.3,0.3],"max":[0.6,0.6]},"initial_velocity":[1,0]}
     base["sampling"]={"particle_spacing":0.025,"expected_particle_count":144}
