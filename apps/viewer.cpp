@@ -1,9 +1,11 @@
 #include "output.h"
+#include "rigid_geometry.h"
 #include "polyscope/curve_network.h"
 #include "polyscope/point_cloud.h"
 #include "polyscope/polyscope.h"
 #include "polyscope/view.h"
 #include <array>
+#include <cmath>
 #include <iostream>
 #include <memory>
 #include <sstream>
@@ -25,20 +27,96 @@ void display(const apple::Frame &f, double spacing) {
 }
 
 /**
- * @brief Draw the open tank and optionally show its stationary boundary samples.
+ * @brief Draw physical geometry separately from the inward SPH support samples.
  */
-void tank(const apple::Simulation &sim, bool show_samples) {
-    const auto &c = sim.config();
-    if (show_samples) {
-        auto *walls = polyscope::registerPointCloud2D("boundary samples", sim.boundaries().position);
-        walls->setPointRadius(0.25 * c.spacing, false);
-        walls->setPointColor({0.6f, 0.6f, 0.6f});
-        walls->setEnabled(false);
+std::vector<apple::RigidBody2D> frame_bodies(const apple::Simulation &sim, const apple::Frame &frame) {
+    auto bodies = sim.rigid_bodies();
+    if (frame.bodies.empty()) {
+        for (const auto &body : bodies)
+            if (body.motion != apple::BodyMotion::Static)
+                throw std::runtime_error("Moving-body replay requires recorded body poses");
+        return bodies; // Historical static recordings reconstruct the initial pose.
     }
+    if (frame.bodies.size() != bodies.size())
+        throw std::runtime_error("Recorded body count disagrees with scene");
+
+    // Merge recorded state with physical shape definitions from the saved config.
+    for (std::size_t id = 0; id < bodies.size(); ++id) {
+        if (frame.bodies[id].id != bodies[id].id)
+            throw std::runtime_error("Recorded body ID disagrees with scene");
+        bodies[id].position = frame.bodies[id].position;
+        bodies[id].angle = frame.bodies[id].angle;
+        bodies[id].linear_velocity = frame.bodies[id].linear_velocity;
+        bodies[id].angular_velocity = frame.bodies[id].angular_velocity;
+    }
+    return bodies;
+}
+
+void geometry(const apple::Simulation &sim, const apple::Frame &frame, bool show_samples) {
+    const auto &c = sim.config();
+    const auto bodies = frame_bodies(sim, frame);
+    if (show_samples) {
+        // Reconstruct each cloud from local samples and the CURRENT recorded/live
+        // pose. Update existing structures so visibility toggles survive playback.
+        for (std::size_t id = 0; id < bodies.size(); ++id) {
+            apple::Positions samples;
+            for (std::size_t b = 0; b < sim.boundaries().local_position.size(); ++b)
+                if (sim.boundaries().body_id[b] == id)
+                    samples.push_back(bodies[id].position +
+                        apple::rotate(sim.boundaries().local_position[b], bodies[id].angle));
+            const auto name = bodies[id].id + " boundary samples";
+            if (polyscope::hasPointCloud(name)) {
+                polyscope::getPointCloud(name)->updatePointPositions2D(samples);
+            } else {
+                auto *cloud = polyscope::registerPointCloud2D(name, samples);
+                cloud->setPointRadius(0.25 * c.spacing, false);
+                cloud->setPointColor({0.6f, 0.6f, 0.6f});
+                cloud->setEnabled(false);
+            }
+        }
+    }
+
+    // The physical tank is separate from its pressure samples and remains open.
     apple::Positions points = {
         {c.tank.min.x(), c.tank.max.y()}, c.tank.min, {c.tank.max.x(), c.tank.min.y()}, c.tank.max};
     std::vector<std::array<std::size_t, 2>> edges = {{0, 1}, {1, 2}, {2, 3}};
-    polyscope::registerCurveNetwork2D("tank", points, edges)->setRadius(0.15 * c.spacing, false);
+    if (!polyscope::hasCurveNetwork("tank"))
+        polyscope::registerCurveNetwork2D("tank", points, edges)->setRadius(0.15 * c.spacing, false);
+
+    // All object outlines use their PHYSICAL dimensions. Rectangle corners are
+    // drawn directly; no corner normals or special pressure terms are introduced.
+    for (std::size_t id = 1; id < bodies.size(); ++id) {
+        const auto &body = bodies[id];
+        const auto outline = apple::body_outline(body);
+        const auto name = body.id + " physical surface";
+        if (polyscope::hasCurveNetwork(name)) {
+            polyscope::getCurveNetwork(name)->updateNodePositions2D(outline);
+        } else {
+            std::vector<std::array<std::size_t, 2>> segments;
+            for (std::size_t k = 0; k < outline.size(); ++k)
+                segments.push_back({k, (k + 1) % outline.size()});
+            auto *curve = polyscope::registerCurveNetwork2D(name, outline, segments);
+            curve->setRadius(0.15 * c.spacing, false);
+            curve->setColor({0.9f, 0.5f, 0.1f});
+        }
+    }
+
+    // Replay markers include impacts since the previous saved frame, at their
+    // actual event points/times. They are contact impulses, not pressure samples.
+    const std::string contact_name = "recent object-tank contacts";
+    if (frame.contacts.empty()) {
+        polyscope::removePointCloud(contact_name, false);
+    } else {
+        apple::Positions points, impulses;
+        for (const auto &event : frame.contacts) {
+            points.push_back(event.point);
+            impulses.push_back(event.impulse);
+        }
+        auto *cloud = polyscope::registerPointCloud2D(contact_name, points);
+        cloud->setPointRadius(0.35*c.spacing, false);
+        cloud->setPointColor({0.9f, 0.15f, 0.1f});
+        cloud->addVectorQuantity2D("impulse to object [kg m/s]", impulses);
+    }
 }
 } // namespace
 
@@ -109,21 +187,32 @@ int main(int argc, char **argv) {
         polyscope::options::usePrefsFile = false;
         polyscope::init(mode == "--mock-smoke" ? "openGL_mock" : smoke ? "openGL3_egl" : "");
         polyscope::view::style = polyscope::NavigateStyle::Planar;
-        // Keep a consistent tank-centered view even when droplets spill far away.
+        // Include configured objects above the open rim, while keeping the camera
+        // independent of droplets that may later spill far away.
         polyscope::options::automaticallyComputeSceneExtents = false;
-        const apple::Vec2 pad = 0.05 * (c.tank.max - c.tank.min);
+        apple::Vec2 lower = c.tank.min, upper = c.tank.max;
+        for (std::size_t id = 1; id < sim->rigid_bodies().size(); ++id) {
+            const auto &body = sim->rigid_bodies()[id];
+            const double radius = body.shape == apple::BodyShape::Circle ? body.radius : 0.5 * body.size.norm();
+            const apple::Vec2 extent = apple::Vec2::Constant(radius);
+            const apple::Vec2 end = body.position + c.duration * body.linear_velocity;
+            lower = lower.cwiseMin(body.position - extent).cwiseMin(end - extent);
+            upper = upper.cwiseMax(body.position + extent).cwiseMax(end + extent);
+        }
+        const apple::Vec2 pad = 0.05 * (upper - lower);
         polyscope::state::boundingBox =
-            std::make_tuple(glm::vec3(c.tank.min.x() - pad.x(), c.tank.min.y() - pad.y(), 0.0),
-                            glm::vec3(c.tank.max.x() + pad.x(), c.tank.max.y() + pad.y(), 0.0));
-        polyscope::state::lengthScale = (c.tank.max - c.tank.min).norm();
+            std::make_tuple(glm::vec3(lower.x() - pad.x(), lower.y() - pad.y(), 0.0),
+                            glm::vec3(upper.x() + pad.x(), upper.y() + pad.y(), 0.0));
+        polyscope::state::lengthScale = (upper - lower).norm();
         // Historical runs used a different sampler: do not draw today's samples over them.
-        tank(*sim, !replay || recorded_surface_samples);
+
         int frame = 0, steps_per_refresh = 10;
         bool playing = false;
         std::string error;
         auto current = replay ? apple::read_frame(frames[0].second, frames[0].first)
                               : apple::current_frame(*sim);
         display(current, c.spacing);
+        geometry(*sim, current, !replay || recorded_surface_samples);
         polyscope::view::resetCameraToHomeView();
         const double initial_energy = sim->kinetic_energy() + sim->potential_energy();
 
@@ -133,7 +222,22 @@ int main(int argc, char **argv) {
                         current.time);
             if (!c.divergence_correction)
                 ImGui::Text("Density-only DFSPH: divergence correction disabled");
+            // Show the current pose, not the initial JSON pose during motion/replay.
+            const auto poses = frame_bodies(*sim, current);
+            for (std::size_t id = 1; id < poses.size(); ++id) {
+                const auto &body = poses[id];
+                ImGui::Text("%s | %s | %s", body.id.c_str(),
+                    body.shape == apple::BodyShape::Circle ? "circle" : "rectangle",
+                    apple::motion_name(body.motion));
+                ImGui::Text("center (%.3f, %.3f) m | angle %.3f rad", body.position.x(),
+                            body.position.y(), body.angle);
+                ImGui::Text("velocity (%.3f, %.3f) m/s | omega %.3f rad/s",
+                            body.linear_velocity.x(), body.linear_velocity.y(), body.angular_velocity);
+                if (body.motion == apple::BodyMotion::Dynamic)
+                    ImGui::Text("mass %.4g kg | inertia %.4g kg m^2", body.mass, body.inertia);
+            }
             ImGui::Checkbox("Play", &playing);
+            ImGui::Text("Object-tank contact events in displayed interval: %zu", current.contacts.size());
             bool changed = false;
             if (replay) {
                 if (ImGui::SliderInt("Frame", &frame, 0, static_cast<int>(frames.size()) - 1))
@@ -183,7 +287,7 @@ int main(int argc, char **argv) {
                 ImGui::Text("Converged: %s / %s", s.density.converged ? "yes" : "NO",
                             !c.divergence_correction ? "n/a (disabled)" :
                             s.divergence.converged ? "yes" : "NO");
-                ImGui::Text("K = %.5g J | U = %.5g J | delta E = %.5g J", sim->kinetic_energy(),
+                ImGui::Text("Fluid K = %.5g J | U = %.5g J | delta E = %.5g J", sim->kinetic_energy(),
                             sim->potential_energy(),
                             sim->kinetic_energy() + sim->potential_energy() - initial_energy);
                 ImGui::Text("Wall contact projections: %zu", s.wall_contacts);
@@ -194,6 +298,7 @@ int main(int argc, char **argv) {
                 current = replay ? apple::read_frame(frames[frame].second, frames[frame].first)
                                  : apple::current_frame(*sim);
                 display(current, c.spacing);
+                geometry(*sim, current, !replay || recorded_surface_samples);
             }
         };
 
@@ -206,6 +311,7 @@ int main(int argc, char **argv) {
                 current = apple::read_frame(frames.back().second, frames.back().first);
             }
             display(current, c.spacing);
+            geometry(*sim, current, !replay || recorded_surface_samples);
             polyscope::show(3);
             if (argc > 3)
                 polyscope::screenshot(argv[3]);

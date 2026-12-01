@@ -6,6 +6,8 @@ from pathlib import Path
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib.patches import Polygon
+from scene_geometry import objects_at_frame, object_outline
 import numpy as np
 
 parser = argparse.ArgumentParser()
@@ -35,7 +37,16 @@ panels = [
 for run_index, run in enumerate(args.runs):
     axes = all_axes[:, 2 * run_index:2 * run_index + 2]
     d = np.atleast_1d(np.genfromtxt(run / "diagnostics.csv", delimiter=",", names=True))
-    for ax, (title, ylabel, quantities) in zip(axes.flat, panels):
+    run_panels = list(panels)
+    if "coupled_total_energy" in d.dtype.names:
+        # Dynamic runs expose combined energy explicitly; retain the historical
+        # fluid-only drift panel with a label that makes its scope unambiguous.
+        run_panels[0] = ("Fluid + dynamic body energy", "J", [
+            ("coupled_total_energy", "Total", "red"),
+            ("coupled_kinetic_energy", "Kinetic", "green"),
+            ("coupled_potential_energy", "Potential", "blue")])
+        run_panels[1] = ("Fluid energy drift", "J", panels[1][2])
+    for ax, (title, ylabel, quantities) in zip(axes.flat, run_panels):
         for field, label, color in quantities:
             ax.plot(d["time"], d[field], color=color, linestyle="-", label=label)
         ax.set(title=f"{run.name}: {title}", xlabel="Physical time [s]", ylabel=ylabel)
@@ -56,9 +67,15 @@ for run in args.runs:
         sc = ax.scatter(p["x"], p["y"], s=3, c=p["density_error"], cmap="coolwarm", vmin=-0.1, vmax=0.1)
         tank = config["scene"]["tank"]; lo, hi = tank["min"], tank["max"]
         ax.plot([lo[0], lo[0], hi[0], hi[0]], [hi[1], lo[1], lo[1], hi[1]], "k-")
+        # Use the frame's actual body poses; static historical runs use config.
+        lower, upper = np.array(lo, dtype=float), np.array(hi, dtype=float)
+        for obj in objects_at_frame(run, entry, config):
+            outline = object_outline(obj)
+            ax.add_patch(Polygon(outline, fill=False, edgecolor="darkorange"))
+            lower, upper = np.minimum(lower, outline.min(axis=0)), np.maximum(upper, outline.max(axis=0))
         width, height = hi[0]-lo[0], hi[1]-lo[1]
-        ax.set_xlim(lo[0]-0.05*width, hi[0]+0.05*width)
-        ax.set_ylim(lo[1]-0.05*height, hi[1]+0.05*height)
+        ax.set_xlim(lower[0]-0.05*width, upper[0]+0.05*width)
+        ax.set_ylim(lower[1]-0.05*height, upper[1]+0.05*height)
         outside = np.count_nonzero((p["x"]<lo[0]) | (p["x"]>hi[0]) | (p["y"]<lo[1]) | (p["y"]>hi[1]))
         ax.set(aspect="equal", title=f'{run.name}: t={float(entry["time"]):.3f} s\n{outside} particles outside tank', xlabel="x [m]", ylabel="y [m]")
     fig.colorbar(sc, ax=list(axes), label="Relative density error")
