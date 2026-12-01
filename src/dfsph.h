@@ -20,11 +20,15 @@ class DfsphSolver {
     explicit DfsphSolver(SolverSettings settings) : settings_(settings) {}
     /** Clear both pressure histories after reset or arbitrary external state changes. */
     void reset_history();
+    /** Optional ledger is initialized by the caller from this solve's body poses.
+     * Measurement/contact calls never write it; only applied pressure increments do.
+     */
     ProjectionStats solve_density(Particles &particles, const SphOperators &geometry,
-                                  TankBoundaries &walls, double dt, double mass, StepStats &step);
+                                  TankBoundaries &walls, double dt, double mass, StepStats &step,
+                                  PressureReactions *reactions = nullptr);
     ProjectionStats solve_divergence(Particles &particles, const SphOperators &geometry,
                                      TankBoundaries &walls, double dt, double mass,
-                                     StepStats &step);
+                                     StepStats &step, PressureReactions *reactions = nullptr);
 
   private:
     SolverSettings settings_;

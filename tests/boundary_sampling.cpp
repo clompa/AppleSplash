@@ -130,7 +130,7 @@ int main(int argc, char **argv) {
         // Optional inspectable export of actual sampler output, with default tank dimensions.
         if (argc == 2) {
             const Config c;
-            TankBoundaries walls(c);
+            SceneBoundaries walls(c);
             std::ofstream out(argv[1]);
             out.exceptions(std::ios::failbit | std::ios::badbit);
             out.precision(17);

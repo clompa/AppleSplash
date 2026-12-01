@@ -1,4 +1,8 @@
 #include "config.h"
+#include "scene_initialization.h"
+#include "rigid_geometry.h"
+#include "rigid_mass.h"
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <stdexcept>
@@ -52,6 +56,40 @@ Json array(const Vec2 &v) {
 std::size_t count(double length, double spacing) {
     return static_cast<std::size_t>(std::floor(length / spacing + 1e-9));
 }
+
+/** Parse physical geometry and initial motion; reject unsupported fields per shape. */
+ObjectConfig parse_object(const Json &j) {
+    const auto shape = j.at("shape").get<std::string>();
+    const auto motion = j.value("motion", "static");
+    if (shape != "circle" && shape != "rectangle")
+        throw std::runtime_error("Supported object shapes are circle and rectangle");
+    if (motion != "static" && motion != "kinematic" && motion != "dynamic")
+        throw std::runtime_error("Supported object motion is static, kinematic or dynamic");
+    if (shape == "circle")
+        keys(j, {"id", "shape", "motion", "position", "radius", "density", "angle",
+                 "linear_velocity", "angular_velocity"});
+    else
+        keys(j, {"id", "shape", "motion", "position", "size", "density", "angle",
+                 "linear_velocity", "angular_velocity"});
+
+    // Dimensions and material are explicit; omitted pose rates default to zero.
+    ObjectConfig object;
+    object.shape = shape == "circle" ? BodyShape::Circle : BodyShape::Rectangle;
+    object.motion = motion == "static" ? BodyMotion::Static :
+                    motion == "kinematic" ? BodyMotion::Kinematic : BodyMotion::Dynamic;
+    object.id = j.at("id").get<std::string>();
+    object.position = vector(j.at("position"));
+    if (object.shape == BodyShape::Circle)
+        object.radius = j.at("radius").get<double>();
+    else
+        object.size = vector(j.at("size"));
+    object.density = j.at("density").get<double>();
+    object.angle = j.value("angle", 0.0);
+    if (j.contains("linear_velocity"))
+        object.linear_velocity = vector(j.at("linear_velocity"));
+    object.angular_velocity = j.value("angular_velocity", 0.0);
+    return object;
+}
 } // namespace
 
 /**
@@ -70,19 +108,27 @@ Config Config::load(const std::filesystem::path &path) {
  * @brief Resolve optional sections against defaults, then validate the complete scene.
  */
 Config Config::parse(const Json &input) {
-    keys(input, {"scene", "fluid", "sampling", "kernel", "boundaries", "solver", "time", "output"});
+    keys(input, {"scene", "fluid", "sampling", "kernel", "boundaries", "solver", "time", "output", "rigid_contact"});
     Config config;
 
     // Scene bounds and initial particle motion.
     if (input.contains("scene")) {
         const auto &section = input.at("scene");
-        keys(section, {"tank", "fluid_block", "initial_velocity"});
+        keys(section, {"tank", "fluid_block", "initial_velocity", "objects"});
         if (section.contains("tank"))
             config.tank = box(section.at("tank"));
         if (section.contains("fluid_block"))
             config.block = box(section.at("fluid_block"));
         if (section.contains("initial_velocity"))
             config.initial_velocity = vector(section.at("initial_velocity"));
+        // An omitted or empty array preserves the original tank-only scene.
+        if (section.contains("objects")) {
+            const auto &objects = section.at("objects");
+            if (!objects.is_array() || objects.size() > 1)
+                throw std::runtime_error("scene.objects must be an array with at most one object");
+            for (const auto &object : objects)
+                config.objects.push_back(parse_object(object));
+        }
     }
 
     // Material scale and constant body acceleration.
@@ -165,6 +211,26 @@ Config Config::parse(const Json &input) {
             section.value("bulk_support_threshold", config.bulk_support_threshold);
     }
 
+    // Rigid contact is a separate geometric model, not Akinci fluid friction.
+    if (input.contains("rigid_contact")) {
+        const auto &section = input.at("rigid_contact");
+        keys(section, {"enabled", "restitution", "restitution_threshold",
+                       "max_solver_iterations", "max_substeps",
+                       "collision_margin", "wall_thickness"});
+        if (section.contains("enabled") && !section.at("enabled").is_boolean())
+            throw std::runtime_error("rigid_contact.enabled must be boolean");
+        for (const auto *key : {"max_solver_iterations", "max_substeps"})
+            if (section.contains(key) && !section.at(key).is_number_integer())
+                throw std::runtime_error(std::string("rigid_contact.")+key+" must be an integer");
+        config.rigid_contact.enabled = section.value("enabled", true);
+        config.rigid_contact.restitution = section.value("restitution", 0.0);
+        config.rigid_contact.restitution_threshold = section.value("restitution_threshold", 0.05);
+        config.rigid_contact.max_solver_iterations = section.value("max_solver_iterations", 64);
+        config.rigid_contact.max_substeps = section.value("max_substeps", 4096);
+        config.rigid_contact.collision_margin = section.value("collision_margin", 0.0);
+        config.rigid_contact.wall_thickness = section.value("wall_thickness", 0.0);
+    }
+
     // Fixed/adaptive timestep controls.
     if (input.contains("time")) {
         const auto &section = input.at("time");
@@ -202,6 +268,10 @@ std::size_t Config::ny() const {
     return count(block.max.y() - block.min.y(), spacing);
 }
 
+std::size_t Config::particle_count() const {
+    return initial_fluid_count(*this);
+}
+
 /**
  * @brief Check geometry and numerical assumptions required by the reference solver.
  */
@@ -235,8 +305,10 @@ void Config::validate() const {
     require(positive(boundary_offset_ratio) && positive(boundary_offset()) &&
                 boundary_offset() < support_radius,
             "Boundary inward offset must be positive and smaller than kernel support");
+
+    // Bound candidate allocations before generating either surface or fluid samples.
     const Vec2 tank_size = tank.max - tank.min;
-    const double boundary_intervals =
+    double boundary_intervals =
         std::ceil((tank_size.x() + 2.0 * boundary_offset()) / boundary_spacing) +
         2.0 * std::ceil((tank_size.y() + boundary_offset()) / boundary_spacing);
     require(std::isfinite(boundary_intervals) && boundary_intervals + 1 <= 1000000,
@@ -246,8 +318,81 @@ void Config::validate() const {
             "Scene too large for this reference implementation");
     require(nx() > 0 && ny() > 0 && nx() * ny() <= 1000000,
             "Fluid lattice is empty or exceeds one million particles");
-    require(!expected_count || *expected_count == nx() * ny(),
-            "expected_particle_count disagrees with generated lattice");
+
+    // Physical geometry is distinct from the inward sample ring. Material density
+    // sets physical mass/inertia and must not scale SPH support weights.
+    require(objects.size() <= 1, "Only one object is supported initially");
+    for (const auto &object : objects) {
+        require(!object.id.empty() && object.id != "tank", "Object ID must be nonempty and not tank");
+        require(object.position.allFinite() && std::isfinite(object.angle), "Non-finite object pose");
+        require(positive(object.density), "Invalid object material density");
+        require(object.shape == BodyShape::Circle || object.shape == BodyShape::Rectangle,
+                "Unsupported object shape");
+        require(object.motion == BodyMotion::Static || object.motion == BodyMotion::Kinematic ||
+                    object.motion == BodyMotion::Dynamic,
+                "Unsupported object motion");
+        require(object.linear_velocity.allFinite() && std::isfinite(object.angular_velocity),
+                "Non-finite object velocity");
+        require(object.motion != BodyMotion::Static ||
+                    (object.linear_velocity.isZero(0.0) && object.angular_velocity == 0.0),
+                "Static objects require zero linear and angular velocities");
+
+        // Count the combined sample budget before allocations. Circle and rectangle
+        // samples share the global offset; neither physical shape may collapse.
+        if (object.shape == BodyShape::Circle) {
+            require(positive(object.radius) && object.radius > boundary_offset(),
+                    "Circle radius must exceed boundary inward offset");
+            boundary_intervals += std::max(3.0, std::ceil(2.0 * std::acos(-1.0) *
+                                      (object.radius - boundary_offset()) / boundary_spacing));
+        } else {
+            require(object.size.allFinite() && (object.size.array() > 2.0 * boundary_offset()).all(),
+                    "Both rectangle dimensions must exceed twice the boundary offset");
+            const Vec2 inset = object.size - Vec2::Constant(2.0 * boundary_offset());
+            boundary_intervals += 2.0 * std::ceil(inset.x() / boundary_spacing) +
+                                  2.0 * std::ceil(inset.y() / boundary_spacing);
+        }
+
+        // Physical mass/inertia must remain representable, independently of V_b.
+        const auto properties = mass_properties(object, slice_depth);
+        require(positive(properties.mass) && positive(properties.inertia),
+                "Object mass and inertia must be positive and finite");
+
+        // Only finite wall segments are solid; the top is open. This checks the
+        // INITIAL pose, not future collisions along a prescribed trajectory.
+        const Vec2 bottom_right(tank.max.x(), tank.min.y());
+        const Vec2 top_left(tank.min.x(), tank.max.y());
+        require(!object_penetrates_segment(object, tank.min, bottom_right) &&
+                    !object_penetrates_segment(object, tank.min, top_left) &&
+                    !object_penetrates_segment(object, bottom_right, tank.max),
+                "Initial object penetrates a finite tank wall");
+    }
+    require(std::isfinite(boundary_intervals) && boundary_intervals + 1 <= 1000000,
+            "Combined boundary sampling exceeds one million samples");
+    const auto retained_count = particle_count();
+    require(retained_count > 0, "Objects exclude all initial fluid particles");
+    require(!expected_count || *expected_count == retained_count,
+            "expected_particle_count disagrees with retained initial particles");
+
+    // Bullet contact scales are physical distances; zero selects a documented
+    // resolution-aware default. Keep margins smaller than each physical feature.
+    require(std::isfinite(rigid_contact.collision_margin) && rigid_contact.collision_margin >= 0 &&
+                std::isfinite(rigid_contact.wall_thickness) && rigid_contact.wall_thickness >= 0,
+            "Rigid collision margin/wall thickness must be finite and nonnegative");
+    const double margin = rigid_collision_margin(rigid_contact, spacing);
+    require(margin < 0.25*rigid_wall_thickness(rigid_contact, spacing),
+            "Rigid collision margin must be less than one quarter of wall thickness");
+    for (const auto &object : objects)
+        require(margin < (object.shape == BodyShape::Circle ? object.radius/4 : object.size.minCoeff()/8),
+                "Rigid collision margin is too large for the object");
+
+    // Restitution controls rigid impact only; friction is explicitly zero here.
+    require(std::isfinite(rigid_contact.restitution) && rigid_contact.restitution >= 0 &&
+                rigid_contact.restitution <= 1, "Rigid restitution must be in [0, 1]");
+    require(std::isfinite(rigid_contact.restitution_threshold) && rigid_contact.restitution_threshold >= 0,
+            "Rigid restitution threshold must be nonnegative");
+    require(rigid_contact.max_solver_iterations > 0 && rigid_contact.max_solver_iterations <= 10000 &&
+                rigid_contact.max_substeps > 0 && rigid_contact.max_substeps <= 10000,
+            "Rigid contact iteration limits must be in [1, 10000]");
 
     // Timestep bounds must be ordered; residual tolerances and relaxation must be positive.
     require(positive(duration) && positive(initial_dt) && positive(min_dt) && positive(max_dt),
@@ -277,14 +422,16 @@ Json Config::json() const {
          {{"tank", {{"min", array(tank.min)}, {"max", array(tank.max)}}},
           {"fluid_block", {{"min", array(block.min)}, {"max", array(block.max)}}},
           {"initial_velocity", array(initial_velocity)}}},
+        // Physical material and spatial resolution are recorded independently.
         {"fluid",
          {{"rest_density", rest_density},
           {"slice_depth", slice_depth},
           {"gravity", array(gravity)}}},
-        {"sampling", {{"particle_spacing", spacing}, {"expected_particle_count", nx() * ny()}}},
+        {"sampling", {{"particle_spacing", spacing}, {"expected_particle_count", particle_count()}}},
         {"kernel", {{"type", "cubic_spline_2d"}, {"support_radius", support_radius}}},
         {"boundaries", {{"sample_spacing", boundary_spacing},
                         {"inward_offset_ratio", boundary_offset_ratio}}},
+        // Preserve the exact projection controls, including the divergence ablation.
         {"solver",
          {{"type", "dfsph"},
           {"density_tolerance", density_tolerance},
@@ -296,6 +443,7 @@ Json Config::json() const {
           {"warm_start", warm_start},
           {"divergence_correction", divergence_correction},
           {"bulk_support_threshold", bulk_support_threshold}}},
+        // Save time integration and recording cadence for reproducible reruns.
         {"time",
          {{"duration", duration},
           {"initial_dt", initial_dt},
@@ -304,6 +452,30 @@ Json Config::json() const {
           {"cfl", cfl},
           {"adaptive", adaptive}}},
         {"output", {{"frame_interval", frame_interval}, {"write_frames", write_frames}}}};
+    j["rigid_contact"] = {{"enabled", rigid_contact.enabled}, {"restitution", rigid_contact.restitution},
+        {"restitution_threshold", rigid_contact.restitution_threshold},
+        {"max_solver_iterations", rigid_contact.max_solver_iterations},
+        {"max_substeps", rigid_contact.max_substeps},
+        {"collision_margin", rigid_contact.collision_margin}, {"wall_thickness", rigid_contact.wall_thickness}};
+    // Save initial geometry and prescribed velocities. Frame records contain the
+    // actual later poses; replay must not infer moving geometry from this alone.
+    if (!objects.empty()) {
+        j["scene"]["objects"] = Json::array();
+        for (const auto &object : objects) {
+            Json definition = {
+                {"id", object.id},
+                {"shape", object.shape == BodyShape::Circle ? "circle" : "rectangle"},
+                {"motion", motion_name(object.motion)},
+                {"position", array(object.position)}, {"density", object.density},
+                {"angle", object.angle}, {"linear_velocity", array(object.linear_velocity)},
+                {"angular_velocity", object.angular_velocity}};
+            if (object.shape == BodyShape::Circle)
+                definition["radius"] = object.radius;
+            else
+                definition["size"] = array(object.size);
+            j["scene"]["objects"].push_back(definition);
+        }
+    }
     return j;
 }
 } // namespace apple

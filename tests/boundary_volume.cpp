@@ -87,10 +87,10 @@ void sampling_density_test() {
 
 void material_independence_test() {
     Config c;
-    const TankBoundaries original(c);
+    const SceneBoundaries original(c);
     c.rest_density *= 2.0;
     c.slice_depth *= 3.0;
-    const TankBoundaries changed(c);
+    const SceneBoundaries changed(c);
     // V_b depends only on geometry and kernel, not on density or slice depth.
     // Those material factors belong in physical mass / Psi, not normalization.
     check(original.samples().volume == changed.samples().volume,

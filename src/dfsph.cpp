@@ -108,7 +108,7 @@ void DfsphSolver::reset_history() {
 
 ProjectionStats DfsphSolver::solve_density(Particles &p, const SphOperators &geometry,
                                            TankBoundaries &walls, double dt, double mass,
-                                           StepStats &step) {
+                                           StepStats &step, PressureReactions *reactions) {
     require_timestep(dt);
     ProjectionStats stats;
     const double initial_energy = kinetic_energy(p, mass);
@@ -124,7 +124,8 @@ ProjectionStats DfsphSolver::solve_density(Particles &p, const SphOperators &geo
     warm_coefficients(p, geometry, residual, density_history_, dt, dt, settings_.relaxation,
                       settings_.warm_start, coefficients);
     auto accumulated = coefficients;
-    geometry.apply_pressure(p, coefficients);
+    // Record only the bounded guess actually applied, not the stored history.
+    geometry.apply_pressure(p, coefficients, reactions, PressureApplication::WarmStart);
     walls.constrain_velocity(p, dt, true, step);
     geometry.update_rates(p);
     density_residual(p, dt, residual, stats);
@@ -137,7 +138,8 @@ ProjectionStats DfsphSolver::solve_density(Particles &p, const SphOperators &geo
             stats.final_pressure_mean > settings_.density_tolerance)) {
         pressure_coefficients(geometry, residual, dt, settings_.relaxation, coefficients,
                               accumulated);
-        geometry.apply_pressure(p, coefficients);
+        // Includes negative release increments of accumulated pressure.
+        geometry.apply_pressure(p, coefficients, reactions, PressureApplication::Iteration);
         walls.constrain_velocity(p, dt, true, step);
         geometry.update_rates(p);
         density_residual(p, dt, residual, stats);
@@ -152,7 +154,7 @@ ProjectionStats DfsphSolver::solve_density(Particles &p, const SphOperators &geo
 
 ProjectionStats DfsphSolver::solve_divergence(Particles &p, const SphOperators &geometry,
                                               TankBoundaries &walls, double dt, double mass,
-                                              StepStats &step) {
+                                              StepStats &step, PressureReactions *reactions) {
     require_timestep(dt);
     ProjectionStats stats;
     const double initial_energy = kinetic_energy(p, mass);
@@ -167,7 +169,8 @@ ProjectionStats DfsphSolver::solve_divergence(Particles &p, const SphOperators &
     warm_coefficients(p, geometry, residual, divergence_history_, dt, 1.0, settings_.relaxation,
                       settings_.warm_start, coefficients);
     auto accumulated = coefficients;
-    geometry.apply_pressure(p, coefficients);
+    // This stage has its own ledger, including its actually applied warm guess.
+    geometry.apply_pressure(p, coefficients, reactions, PressureApplication::WarmStart);
     walls.constrain_velocity(p, dt, false, step);
     geometry.update_rates(p);
     divergence_residual(p, dt, residual, stats);
@@ -180,7 +183,7 @@ ProjectionStats DfsphSolver::solve_divergence(Particles &p, const SphOperators &
             stats.final_pressure_mean > settings_.divergence_tolerance)) {
         pressure_coefficients(geometry, residual, dt, settings_.relaxation, coefficients,
                               accumulated);
-        geometry.apply_pressure(p, coefficients);
+        geometry.apply_pressure(p, coefficients, reactions, PressureApplication::Iteration);
         walls.constrain_velocity(p, dt, false, step);
         geometry.update_rates(p);
         divergence_residual(p, dt, residual, stats);

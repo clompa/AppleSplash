@@ -1,9 +1,12 @@
 #pragma once
+#include "object_config.h"
+#include "rigid_contact.h"
 #include "types.h"
 #include <filesystem>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace apple {
 using Json = nlohmann::json;
@@ -18,6 +21,8 @@ struct Config {
     // Scene geometry and material properties.
     Box tank, block{{0.0, 0.0}, {0.5, 0.6}};
     Vec2 initial_velocity{0.0, 0.0}, gravity{0.0, -9.81};
+    std::vector<ObjectConfig> objects; // One optional circle or rectangle, for now.
+    RigidContactSettings rigid_contact; // Object-tank only; no fluid-object fallback.
 
     // Sampling resolution and kernel support; support is distinct from particle spacing.
     double spacing = 0.01, rest_density = 1000.0, slice_depth = 1.0;
@@ -75,6 +80,9 @@ struct Config {
      * @brief Return the number of complete initial fluid cells along y.
      */
     std::size_t ny() const;
+
+    /** Actual initial fluid count after object exclusion, not the candidate nx()*ny(). */
+    std::size_t particle_count() const;
 
     /**
      * @brief Return represented rest area per fluid particle [m^2].

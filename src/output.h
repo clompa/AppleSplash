@@ -26,6 +26,8 @@ struct Frame {
     Positions position, velocity;
     std::vector<double> density_error, divergence, speed, neighbors;
     double time = 0.0;
+    std::vector<RigidBody2D> bodies; // Optional for historical fluid-only recordings.
+    std::vector<RigidContactEvent> contacts; // Absolute event times for display/replay.
 };
 
 /**
@@ -65,8 +67,11 @@ class Recorder {
   private:
     // Output ownership and the last successfully recorded energy reference.
     std::filesystem::path directory_;
-    std::ofstream diagnostics_, frames_;
+    std::ofstream diagnostics_, frames_, pressure_reactions_, rigid_contacts_;
+    std::vector<RigidContactEvent> pending_contacts_; // Since previous saved frame.
     double initial_energy_, last_energy_ = initial_energy_, last_divergence_rms_ = 0.0;
+    double initial_coupled_energy_ = 0.0, last_coupled_energy_ = 0.0;
+    bool has_coupled_energy_ = false;
     double next_frame_ = 0.0;
 
     // Failure counts, extrema, and step-only aggregates for summary.json.
@@ -79,6 +84,9 @@ class Recorder {
     double density_iteration_sum_ = 0.0, divergence_iteration_sum_ = 0.0;
     int max_density_iterations_ = 0, max_divergence_iterations_ = 0;
     std::size_t recorded_steps_ = 0;
+    std::size_t rigid_contact_count_ = 0, rigid_contact_failures_ = 0, fluid_entries_ = 0,
+                peak_inside_ = 0;
+    double max_rigid_penetration_ = 0.0, max_object_penetration_ = 0.0, rigid_contact_work_ = 0.0;
     std::chrono::steady_clock::time_point start_ = std::chrono::steady_clock::now();
     bool header_written_ = false;
 

@@ -26,10 +26,27 @@ if(NOT EXISTS "${JSON_INCLUDE_DIR}/nlohmann/json.hpp")
     EXPECTED_HASH SHA256=9bea4c8066ef4a1c206b2be5a36302f8926f7fdc6087af5d20b417d0cf103ea6
     TLS_VERIFY ON)
 endif()
-add_library(apple_sim src/config.cpp src/neighbors.cpp src/simulation.cpp src/output.cpp src/boundaries.cpp src/boundary_sampling.cpp src/boundary_volume.cpp src/sph_operators.cpp src/timestep.cpp src/dfsph.cpp)
+include(cmake/Bullet.cmake)
+add_library(apple_sim
+  src/config.cpp
+  src/pressure_reactions.cpp
+  src/rigid_mass.cpp
+  src/bullet_rigid_world.cpp
+  src/rigid_geometry.cpp
+  src/scene_initialization.cpp
+  src/neighbors.cpp
+  src/simulation.cpp
+  src/output.cpp
+  src/boundaries.cpp
+  src/boundary_sampling.cpp
+  src/boundary_volume.cpp
+  src/sph_operators.cpp
+  src/timestep.cpp
+  src/dfsph.cpp
+)
 target_include_directories(apple_sim PUBLIC src)
 target_include_directories(apple_sim SYSTEM PUBLIC "${JSON_INCLUDE_DIR}")
-target_link_libraries(apple_sim PUBLIC apple_eigen)
+target_link_libraries(apple_sim PUBLIC apple_eigen PRIVATE apple_bullet)
 target_compile_options(apple_sim PRIVATE -Wall -Wextra -Wpedantic)
 execute_process(COMMAND git rev-parse HEAD WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
   OUTPUT_VARIABLE APPLE_REV OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
@@ -43,6 +60,21 @@ add_executable(boundary_profile apps/boundary_profile.cpp)
 target_link_libraries(boundary_profile PRIVATE apple_sim)
 include(CTest)
 if(BUILD_TESTING)
+  add_executable(rigid_contact_tests tests/rigid_contact.cpp)
+  target_link_libraries(rigid_contact_tests PRIVATE apple_sim)
+  add_test(NAME rigid_contact COMMAND rigid_contact_tests)
+  add_executable(rigid_dynamics_tests tests/rigid_dynamics.cpp)
+  target_link_libraries(rigid_dynamics_tests PRIVATE apple_sim)
+  add_test(NAME rigid_dynamics COMMAND rigid_dynamics_tests)
+  add_executable(pressure_reaction_tests tests/pressure_reactions.cpp)
+  target_link_libraries(pressure_reaction_tests PRIVATE apple_sim)
+  add_test(NAME pressure_reactions COMMAND pressure_reaction_tests)
+  add_executable(kinematic_tests tests/kinematic.cpp)
+  target_link_libraries(kinematic_tests PRIVATE apple_sim)
+  add_test(NAME kinematic COMMAND kinematic_tests)
+  add_executable(fixed_circle_tests tests/fixed_circle.cpp)
+  target_link_libraries(fixed_circle_tests PRIVATE apple_sim)
+  add_test(NAME fixed_circle COMMAND fixed_circle_tests)
   add_executable(divergence_switch_tests tests/divergence_switch.cpp)
   target_link_libraries(divergence_switch_tests PRIVATE apple_sim)
   add_test(NAME divergence_switch COMMAND divergence_switch_tests)

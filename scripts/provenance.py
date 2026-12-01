@@ -9,7 +9,7 @@ import sys
 root = Path(__file__).resolve().parents[1]
 run, build = map(Path, sys.argv[1:3])
 files = [root / n for n in ("CMakeLists.txt", "pyproject.toml", "uv.lock", "PROJECT_MANIFEST.md", "README.md", ".clang-format")]
-for folder in ("src", "apps", "scripts", "experiments", "tests", "docs"):
+for folder in ("src", "apps", "scripts", "experiments", "tests", "docs", "cmake"):
     files.extend(p for p in (root / folder).rglob("*") if p.is_file() and "__pycache__" not in p.parts)
 hashes = {}
 for file in files:
@@ -29,7 +29,7 @@ cache = build / "CMakeCache.txt"
 settings = {}
 if cache.exists():
     for line in cache.read_text().splitlines():
-        if line.startswith(("EIGEN_ROOT:", "CMAKE_BUILD_TYPE:", "CMAKE_CXX_COMPILER:", "JSON_INCLUDE_DIR:", "APPLE_BUILD_VIEWER:", "POLYSCOPE_ROOT:")):
+        if line.startswith(("EIGEN_ROOT:", "CMAKE_BUILD_TYPE:", "CMAKE_CXX_COMPILER:", "JSON_INCLUDE_DIR:", "APPLE_BUILD_VIEWER:", "POLYSCOPE_ROOT:", "BULLET_SOURCE_ROOT:", "APPLE_BULLET_INCLUDE:", "APPLE_BulletDynamics_LIBRARY:", "APPLE_BulletCollision_LIBRARY:", "APPLE_LinearMath_LIBRARY:")):
             key, value = line.split("=", 1)
             settings[key.split(":")[0]] = value
 metadata = {"git_head": git("rev-parse", "HEAD"), "git_status": git("status", "--short"),

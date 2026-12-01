@@ -1,4 +1,6 @@
 #include "simulation.h"
+#include "scene_initialization.h"
+#include "rigid_geometry.h"
 #include "timestep.h"
 #include <chrono>
 #include <stdexcept>
@@ -11,32 +13,32 @@ Config validated(Config config) {
 }
 } // namespace
 Simulation::Simulation(const Config &config)
-    : config_(validated(config)), walls_(config_), operators_(config_, walls_.samples()),
+    : config_(validated(config)), boundaries_(config_), walls_(config_),
+      operators_(config_, boundaries_.samples()),
       previous_dt_(config.initial_dt),
       solver_({config.density_tolerance, config.divergence_tolerance, config.relaxation,
                config.min_density_iterations, config.min_divergence_iterations,
                config.max_iterations, config.warm_start}) {
 
-    // Initialize fluid at cell centers; each sample represents spacing squared in area.
-    for (std::size_t y = 0; y < config_.ny(); ++y)
-        for (std::size_t x = 0; x < config_.nx(); ++x) {
-            particles_.position.push_back(config_.block.min +
-                                          config_.spacing * Vec2(x + 0.5, y + 0.5));
-            particles_.velocity.push_back(config_.initial_velocity);
-        }
+    // Exclude initial cells occupied by the physical solid, retaining row-major
+    // ordering and contiguous IDs. No particles are deleted during time stepping.
+    particles_.position = sample_initial_fluid(config_);
+    particles_.velocity.assign(particles_.position.size(), config_.initial_velocity);
 
     // Seed the contact-side history and the geometry used by the first projection.
     refresh_geometry();
 }
 
 void Simulation::prepare_geometry() {
-    operators_.rebuild(particles_, walls_.samples());
+    operators_.rebuild(particles_, boundaries_.samples());
 }
 
 void Simulation::refresh_geometry() {
     solver_.reset_history();
     walls_.reset_contacts(particles_.position.size());
     prepare_geometry();
+    stats_.density_pressure.reset(boundaries_.bodies());
+    stats_.divergence_pressure.reset(boundaries_.bodies());
 }
 
 void Simulation::update_rates() {
@@ -44,11 +46,16 @@ void Simulation::update_rates() {
 }
 
 ProjectionStats Simulation::project_density(double dt) {
-    return solver_.solve_density(particles_, operators_, walls_, dt, config_.mass(), stats_);
+    // Each public projection starts one ledger; iterations accumulate inside it.
+    stats_.density_pressure.reset(boundaries_.bodies());
+    return solver_.solve_density(particles_, operators_, walls_, dt, config_.mass(), stats_,
+                                 &stats_.density_pressure);
 }
 
 ProjectionStats Simulation::project_divergence(double dt) {
-    return solver_.solve_divergence(particles_, operators_, walls_, dt, config_.mass(), stats_);
+    stats_.divergence_pressure.reset(boundaries_.bodies());
+    return solver_.solve_divergence(particles_, operators_, walls_, dt, config_.mass(), stats_,
+                                    &stats_.divergence_pressure);
 }
 
 void Simulation::predict_velocity(const Vec2 &acceleration, double dt) {
@@ -77,24 +84,49 @@ void Simulation::step() {
 
     const auto start = std::chrono::steady_clock::now();
     stats_ = {};
+    // Retain physical start poses for endpoint-entry diagnostics. This is a
+    // measurement only; no fluid particle is projected against the object.
+    std::vector<bool> initially_inside(particles_.position.size(), false);
+    if (!config_.objects.empty()) {
+        auto object = config_.objects[0];
+        object.position = boundaries_.bodies()[1].position;
+        object.angle = boundaries_.bodies()[1].angle;
+        for (std::size_t i = 0; i < particles_.position.size(); ++i)
+            initially_inside[i] = object_distance(particles_.position[i], object) < 0;
+    }
 
     // BK15 Algorithm 1, lines 8-12: non-pressure acceleration, CFL, prediction.
     // Gravity is the only force for now; viscosity can contribute at this stage.
     const Vec2 acceleration = config_.gravity;
-    stats_.dt = choose_timestep(config_, particles_, time_, previous_dt_, step_count_);
+    stats_.dt = choose_timestep(config_, particles_, time_, previous_dt_, step_count_,
+                                boundaries_.bodies());
     predict_velocity(acceleration, stats_.dt);
+
+    // Predict boundary velocities under gravity without changing Bullet. Rebuild the velocity
+    // snapshot used by continuity; keep body positions frozen through both fluid
+    // projections. This preserves warm histories: it is not an arbitrary reset.
+    if (boundaries_.predict_dynamics(acceleration, stats_.dt))
+        prepare_geometry();
 
     // Lines 13-15: Algorithm 3 and position integration, using cached geometry.
     stats_.density = project_density(stats_.dt);
     advect_positions(stats_.dt);
 
-    // Lines 16-20: rebuild at the new positions in BOTH modes.
+    // Advance prescribed geometry to the SAME end time as the advected fluid.
+    // Kinematic bodies use an end pose for divergence, as before. Dynamic poses
+    // stay at the start pose until all pressure reactions have been measured.
+    boundaries_.set_time(time_ + stats_.dt);
+
+    // Lines 16-20: rebuild geometry/normalization at the end pose in BOTH modes.
     prepare_geometry();
     if (config_.divergence_correction) {
         // Full DFSPH: Algorithm 2 corrects velocities AND applies post-advection
         // wall contact internally. Keep this path unchanged.
         stats_.divergence = project_divergence(stats_.dt);
     } else {
+        // Keep an explicit zero ledger at the end pose: skipped divergence pressure
+        // contributes nothing, even if standalone tank contact changes momentum.
+        stats_.divergence_pressure.reset(boundaries_.bodies());
         // Density-only variant: skip divergence PRESSURE, but retain wall contact.
         // The divergence solver normally applies this contact itself; skipping its
         // call must not remove that wall protection. With no pressure updates in
@@ -107,6 +139,26 @@ void Simulation::step() {
         // Disabling correction must not disable measurement: refresh rates after
         // contact so recorded per-particle divergence reflects the final velocities.
         update_rates();
+    }
+
+    // Two-way, sequential pressure coupling: apply the opposite fluid impulses,
+    // then let Bullet integrate gravity, motion and rigid contact for the SAME dt.
+    // Rebuild at its FINAL pose for recorded fields and the following timestep.
+    // Stored projection residuals still describe their frozen solve geometry;
+    // these refreshed field rates are not an extra convergence claim.
+    if (boundaries_.finish_dynamics(stats_.density_pressure, stats_.divergence_pressure, stats_.dt,
+                                     stats_.rigid_contact))
+        prepare_geometry();
+
+    // Count newly inside fluid CENTERS at step endpoints, using physical geometry.
+    // This is not a claim to detect every enter-and-exit between samples in time.
+    if (!config_.objects.empty()) {
+        auto object = config_.objects[0];
+        object.position = boundaries_.bodies()[1].position;
+        object.angle = boundaries_.bodies()[1].angle;
+        for (std::size_t i = 0; i < particles_.position.size(); ++i)
+            if (!initially_inside[i] && object_distance(particles_.position[i], object) < 0)
+                ++stats_.fluid_object_entered;
     }
 
     // Reject invalid state, then commit the clock and timing diagnostics.

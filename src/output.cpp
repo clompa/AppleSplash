@@ -1,4 +1,6 @@
 #include "output.h"
+#include <limits>
+#include "rigid_geometry.h"
 #include <algorithm>
 #include <cmath>
 #include <iomanip>
@@ -7,6 +9,154 @@
 #include <stdexcept>
 
 namespace apple {
+namespace {
+Json body_states_json(const Simulation &sim) {
+    Json poses = Json::array();
+    // Full-rate body trajectories are cheap scalar data. Fluid fields retain the
+    // configured frame cadence; collision/force budgets use these exact states.
+    for (std::size_t id = 0; id < sim.rigid_bodies().size(); ++id) {
+        const auto &body = sim.rigid_bodies()[id];
+        poses.push_back({{"body_index", id}, {"id", body.id},
+            {"position", {body.position.x(), body.position.y()}}, {"angle", body.angle},
+            {"linear_velocity", {body.linear_velocity.x(), body.linear_velocity.y()}},
+            {"angular_velocity", body.angular_velocity}});
+    }
+    return poses;
+}
+
+/** Contact events use absolute physical time in recordings; the solver uses a
+ * local step offset. Reactions on the static tank are explicit and opposite.
+ */
+Json contact_event_json(const RigidContactEvent &e, const Vec2 &tank_origin) {
+    return {{"body_index", e.body}, {"wall_segment", e.wall}, {"time", e.time},
+        {"point", {e.point.x(), e.point.y()}}, {"normal", {e.normal.x(), e.normal.y()}},
+        {"body_origin", {e.origin.x(), e.origin.y()}},
+        {"normal_velocity_before", e.normal_before}, {"normal_velocity_after", e.normal_after},
+        {"body_impulse", {e.impulse.x(), e.impulse.y()}}, {"body_spin_impulse", e.angular_impulse},
+        {"tank_impulse", {-e.impulse.x(), -e.impulse.y()}},
+        {"tank_angular_impulse", -cross2(e.point-tank_origin, e.impulse)},
+        {"kinetic_change", e.kinetic_change}};
+}
+
+RigidContactEvent read_contact_event(const Json &j) {
+    auto vector = [&](const char *key) {
+        return Vec2(j.at(key).at(0).get<double>(), j.at(key).at(1).get<double>());
+    };
+    return {j.at("body_index"), j.at("wall_segment"), j.at("time"),
+        j.at("normal_velocity_before"), j.at("normal_velocity_after"), j.at("kinetic_change"),
+        vector("point"), vector("normal"), vector("body_origin"), vector("body_impulse"),
+        j.at("body_spin_impulse")};
+}
+
+Json rigid_contacts_json(const Simulation &sim) {
+    const auto &stats = sim.stats().rigid_contact;
+    Json events = Json::array();
+    for (auto e : stats.events) {
+        e.time += sim.time()-sim.stats().dt;
+        events.push_back(contact_event_json(e, sim.config().tank.min));
+    }
+    return {{"step", sim.step_count()}, {"time", sim.time()}, {"dt", sim.stats().dt},
+        {"enabled", sim.config().rigid_contact.enabled},
+        {"backend", "bullet"}, {"substeps", stats.substeps},
+        {"step_completed", stats.step_completed},
+        {"solver_iteration_limit", sim.config().rigid_contact.max_solver_iterations},
+        {"impulse_to_bodies", {stats.impulse.x(), stats.impulse.y()}},
+        {"world_angular_impulse_to_bodies", stats.world_angular_impulse},
+        {"kinetic_change", stats.kinetic_change}, {"max_penetration", stats.max_penetration},
+        {"events", events}, {"bodies", body_states_json(sim)}};
+}
+
+/** Observe physical fluid centers, never project/delete them against the object. */
+void append_object_diagnostics(Json &values, const Simulation &sim) {
+    if (sim.config().objects.empty()) return;
+    auto object = sim.config().objects[0];
+    object.position = sim.rigid_bodies()[1].position;
+    object.angle = sim.rigid_bodies()[1].angle;
+    std::size_t inside = 0;
+    double depth = 0;
+    for (const auto &x : sim.particles().position) {
+        const double distance = object_distance(x, object);
+        if (distance < 0) ++inside;
+        depth = std::max(depth, -distance);
+    }
+
+    // Count/depth are endpoint diagnostics, NOT a proof of continuous containment.
+    // Existing fluid–tank contact remains in its historical, separate CSV fields.
+    values["fluid_object_inside_count"] = inside;
+    values["fluid_object_inside_mass"] = inside*sim.config().mass();
+    values["fluid_object_penetration_max"] = depth;
+    values["fluid_object_entered_count"] = sim.stats().fluid_object_entered;
+    const auto &contact = sim.stats().rigid_contact;
+    values["rigid_contact_count"] = contact.events.size();
+    values["rigid_contact_impulse_x"] = contact.impulse.x();
+    values["rigid_contact_impulse_y"] = contact.impulse.y();
+    values["rigid_contact_world_angular_impulse"] = contact.world_angular_impulse;
+    values["rigid_contact_delta_ke"] = contact.kinetic_change;
+    values["rigid_contact_penetration_max"] = contact.max_penetration;
+}
+
+/** Serialize physical impulse totals without turning them into another force law. */
+Json impulse_json(const Impulse2D &impulse) {
+    if (!impulse.linear.allFinite() || !std::isfinite(impulse.angular))
+        throw std::runtime_error("Non-finite pressure reaction");
+    return {{"linear_impulse", {impulse.linear.x(), impulse.linear.y()}},
+            {"angular_impulse", impulse.angular}, {"applied_pairs", impulse.applied_pairs}};
+}
+
+Json stage_reactions_json(const PressureReactions &stage, const Simulation &sim, bool enabled) {
+    Json bodies = Json::array();
+    for (std::size_t id = 0; id < stage.bodies.size(); ++id) {
+        const auto &reaction = stage.bodies[id];
+        // The angular reference is the SOLVE origin, which can differ from the
+        // end-of-step recorded pose. Tank origin is tank.min, not its center.
+        bodies.push_back({{"body_index", id}, {"id", sim.rigid_bodies().at(id).id},
+            {"origin", {reaction.origin.x(), reaction.origin.y()}},
+            {"warm_start", impulse_json(reaction.warm_start)},
+            {"iterations", impulse_json(reaction.iterations)},
+            {"total", impulse_json(reaction.total())}});
+    }
+    return {{"enabled", enabled}, {"bodies", bodies}};
+}
+
+/** Additional diagnostics for fluid + dynamic bodies; fixed walls are external.
+ * Preserve historical fluid-only columns so their existing meaning does not change.
+ */
+void append_dynamic_diagnostics(Json &values, const Simulation &sim) {
+    double kinetic = 0.0, potential = 0.0, angular = 0.0;
+    Vec2 momentum = Vec2::Zero();
+    bool dynamic = false;
+    for (const auto &body : sim.rigid_bodies()) {
+        if (body.motion != BodyMotion::Dynamic)
+            continue;
+        dynamic = true;
+        kinetic += 0.5 * body.mass * body.linear_velocity.squaredNorm() +
+                   0.5 * body.inertia * body.angular_velocity * body.angular_velocity;
+        potential -= body.mass * sim.config().gravity.dot(body.position - sim.config().tank.min);
+        momentum += body.mass * body.linear_velocity;
+        angular += cross2(body.position, body.mass * body.linear_velocity) + body.inertia * body.angular_velocity;
+    }
+    if (!dynamic)
+        return;
+
+    // Body spin and orbital angular momentum are about the WORLD origin. Fluid
+    // angular momentum uses the same reference, rather than either solve center.
+    const auto &fluid = sim.particles();
+    for (std::size_t i = 0; i < fluid.position.size(); ++i)
+        angular += cross2(fluid.position[i], sim.config().mass() * fluid.velocity[i]);
+    values["dynamic_body_kinetic_energy"] = kinetic;
+    values["dynamic_body_potential_energy"] = potential;
+    values["dynamic_body_momentum_x"] = momentum.x();
+    values["dynamic_body_momentum_y"] = momentum.y();
+    values["coupled_kinetic_energy"] = sim.kinetic_energy() + kinetic;
+    values["coupled_potential_energy"] = sim.potential_energy() + potential;
+    values["coupled_total_energy"] = sim.kinetic_energy() + sim.potential_energy() + kinetic + potential;
+    values["coupled_momentum_x"] = values.at("momentum_x").get<double>() + momentum.x();
+    values["coupled_momentum_y"] = values.at("momentum_y").get<double>() + momentum.y();
+    values["coupled_angular_momentum"] = angular;
+    if (!std::isfinite(kinetic + potential + angular + momentum.squaredNorm()))
+        throw std::runtime_error("Non-finite dynamic-body diagnostic");
+}
+} // namespace
 
 /**
  * @brief Collect physical-field statistics without altering the simulation.
@@ -141,8 +291,11 @@ Json diagnostics(const Simulation &sim, double initial_energy) {
         {"wall_contact_projections", step_stats.wall_contacts},
         {"contact_delta_ke", step_stats.contact_kinetic_change},
         {"contact_impulse_x", step_stats.contact_impulse.x()},
-        {"contact_impulse_y", step_stats.contact_impulse.y()}};
+        {"contact_impulse_y", step_stats.contact_impulse.y()},
+        {"contact_world_angular_impulse", step_stats.contact_world_angular_impulse}};
 
+    append_dynamic_diagnostics(values, sim);
+    append_object_diagnostics(values, sim);
     // Refuse invalid physical measurements rather than writing misleading CSV values.
     if (!std::isfinite(kinetic + potential + sum_density + div_squared))
         throw std::runtime_error("Non-finite diagnostic");
@@ -158,6 +311,10 @@ Frame current_frame(const Simulation &sim) {
     frame.position = particles.position;
     frame.velocity = particles.velocity;
     frame.time = sim.time();
+    frame.bodies = sim.rigid_bodies();
+    frame.contacts = sim.stats().rigid_contact.events;
+    for (auto &event : frame.contacts)
+        event.time += sim.time()-sim.stats().dt;
     frame.divergence = particles.divergence;
     for (std::size_t i = 0; i < particles.position.size(); ++i) {
         frame.density_error.push_back(particles.density_ratio[i] - 1.0);
@@ -198,6 +355,38 @@ Frame read_frame(const std::filesystem::path &path, double time) {
     }
     if (frame.position.empty())
         throw std::runtime_error("Empty frame");
+
+    // Moving geometry is recorded beside the fluid CSV at the identical time.
+    // Old static runs lack this companion file and keep their original behavior.
+    const auto body_path = path.parent_path() / (path.stem().string() + "_bodies.json");
+    if (std::filesystem::exists(body_path)) {
+        Json saved;
+        std::ifstream(body_path) >> saved;
+        if (std::abs(saved.at("time").get<double>() - time) > 1e-12)
+            throw std::runtime_error("Body/fluid frame timestamps disagree");
+        // A saved frame includes all contact events since the preceding frame,
+        // even when an impact occurred between their fluid-recording timestamps.
+        if (saved.contains("contacts"))
+            for (const auto &event : saved.at("contacts"))
+                frame.contacts.push_back(read_contact_event(event));
+        for (const auto &record : saved.at("bodies")) {
+            RigidBody2D body;
+            if (record.at("body_index").get<std::size_t>() != frame.bodies.size())
+                throw std::runtime_error("Nonsequential body IDs in frame");
+            body.id = record.at("id").get<std::string>();
+            body.position = {record.at("position").at(0).get<double>(), record.at("position").at(1).get<double>()};
+            body.angle = record.at("angle");
+            body.linear_velocity = {record.at("linear_velocity").at(0).get<double>(), record.at("linear_velocity").at(1).get<double>()};
+            body.angular_velocity = record.at("angular_velocity");
+
+            // Shape/material definitions remain authoritative in config.json.
+            // Only pose and velocity are needed from this per-frame state.
+            if (!body.position.allFinite() || !std::isfinite(body.angle) ||
+                !body.linear_velocity.allFinite() || !std::isfinite(body.angular_velocity))
+                throw std::runtime_error("Non-finite recorded body state");
+            frame.bodies.push_back(body);
+        }
+    }
     return frame;
 }
 
@@ -220,8 +409,12 @@ Recorder::Recorder(const std::filesystem::path &directory, const Simulation &sim
     std::filesystem::create_directory(directory_ / "frames");
     diagnostics_.exceptions(std::ios::failbit | std::ios::badbit);
     frames_.exceptions(std::ios::failbit | std::ios::badbit);
+    pressure_reactions_.exceptions(std::ios::failbit | std::ios::badbit);
+    rigid_contacts_.exceptions(std::ios::failbit | std::ios::badbit);
     diagnostics_.open(directory_ / "diagnostics.csv");
     frames_.open(directory_ / "frames.csv");
+    pressure_reactions_.open(directory_ / "pressure_reactions.jsonl");
+    rigid_contacts_.open(directory_ / "rigid_contacts.jsonl");
     diagnostics_ << std::setprecision(17);
     frames_ << std::setprecision(17) << "time,file\n";
 
@@ -231,14 +424,61 @@ Recorder::Recorder(const std::filesystem::path &directory, const Simulation &sim
                      {"compiler", APPLE_COMPILER},
                      {"build_type", APPLE_BUILD_TYPE},
                      {"particle_count", sim.particles().position.size()},
+                     {"candidate_particle_count", sim.config().nx() * sim.config().ny()},
+                     {"initial_excluded_particle_count", sim.config().nx() * sim.config().ny() -
+                                                          sim.particles().position.size()},
                      {"particle_mass", sim.config().mass()},
+                     {"initial_fluid_mass", sim.config().mass() * sim.particles().position.size()},
                      {"represented_area", sim.config().area() * sim.particles().position.size()},
+                     // Effective boundary support is geometric; it is not solid mass.
                      {"smoothing_length", sim.config().support_radius / 2.0},
                      {"units", "SI, 2D slice with configured depth; density is volumetric"},
                      {"viscosity", 0.0},
-                     {"boundary_model", "akinci2012_static"},
+                     {"boundary_model", std::any_of(sim.config().objects.begin(), sim.config().objects.end(),
+                         [](const ObjectConfig &o) { return o.motion == BodyMotion::Kinematic; }) ?
+                         "akinci2012_prescribed" : "akinci2012_static"},
                      {"boundary_target_spacing", sim.config().boundary_spacing},
                      {"boundary_inward_offset", sim.config().boundary_offset()}};
+    // This clearance only describes initialization; it is not a runtime collider.
+    if (!sim.config().objects.empty())
+        metadata["initial_object_center_clearance"] = 0.5 * sim.config().spacing;
+    if (!sim.config().objects.empty()) {
+        metadata["body_frame_pattern"] = "frames/frame_NNNNNN_bodies.json";
+        metadata["boundary_weight_time_derivative"] = "omitted; V_b frozen within each solve";
+        metadata["bodies"] = Json::array();
+        for (std::size_t id = 0; id < sim.rigid_bodies().size(); ++id) {
+            const auto &body = sim.rigid_bodies()[id];
+            metadata["bodies"].push_back({{"body_index", id}, {"id", body.id},
+                {"motion", motion_name(body.motion)}, {"mass", body.mass}, {"inertia", body.inertia}});
+        }
+        metadata["coupling"] = "boundary motion prescribed; reaction impulses recorded only";
+        metadata["energy_scope"] = "historical energy fields: fluid only; coupled_*: fluid + dynamic bodies";
+    }
+    metadata["pressure_reactions_file"] = "pressure_reactions.jsonl";
+    metadata["rigid_contact"] = sim.config().json().at("rigid_contact");
+    metadata["rigid_backend"] = {{"name", "Bullet"}, {"version", "3.24"},
+        {"precision", "double"}, {"dimensions", "planar XY; angular Z"}};
+    metadata["rigid_contact"]["friction"] = 0.0;
+    metadata["rigid_contact"]["resolved_collision_margin"] = rigid_collision_margin(sim.config().rigid_contact, sim.config().spacing);
+    metadata["rigid_contact"]["resolved_wall_thickness"] = rigid_wall_thickness(sim.config().rigid_contact, sim.config().spacing);
+    metadata["rigid_contact"]["model"] = "Bullet planar convex shapes versus three finite outward-thickness wall boxes";
+    metadata["rigid_contact"]["contact_processing_threshold"] = 0.0;
+    metadata["rigid_contact"]["normal_stabilization"] = "Bullet split impulse; positional correction excluded from physical impulse/work ledger";
+    metadata["rigid_contact"]["penetration_measurement"] = "Bullet manifold depths at solid substeps; not a swept nonpenetration proof";
+    metadata["rigid_contact"]["completion_criterion"] = "finite planar engine state; constraint convergence is not independently certified";
+    // Contact points and work describe applied manifold impulses at solid substeps.
+    metadata["rigid_contact"]["event_semantics"] = "substep-end time; manifold body point and pre-integration origin; point velocities bracket substep; work sums applied normal impulses";
+    metadata["rigid_contacts_file"] = "rigid_contacts.jsonl";
+    metadata["fluid_object_contact"] = "Akinci pressure only; no geometric fluid-object fallback or friction";
+    metadata["fluid_object_entry_measurement"] = "outside-to-inside physical-center endpoints; not all swept crossings";
+    metadata["frame_contacts"] = "all rigid contact events since previous saved frame; absolute event times";
+    if (std::any_of(sim.rigid_bodies().begin(), sim.rigid_bodies().end(),
+                    [](const RigidBody2D &b) { return b.motion == BodyMotion::Dynamic; })) {
+        metadata["boundary_model"] = "akinci2012_dynamic_sequential";
+        metadata["coupling"] = "sequential pressure coupling; dynamic response after both fluid solves";
+    }
+    metadata["pressure_reaction_units"] = "linear kg*m/s; angular kg*m^2/s about each stage origin";
+    metadata["pressure_reaction_scope"] = "per-step applied pressure only; excludes geometric contact";
     std::ofstream(directory_ / "metadata.json") << metadata.dump(2) << '\n';
     // An interrupted process leaves an honest status, not a stale success record.
     std::ofstream(directory_ / "summary.json") << Json({{"status", "running"}}).dump(2) << '\n';
@@ -268,6 +508,20 @@ void Recorder::frame(const Simulation &sim) {
     // Index by actual simulation time, which may differ from the requested frame cadence.
     frames_ << sim.time() << ',' << name.str() << '\n';
     frames_.flush();
+
+    // Keep fluid CSV compatibility; append one readable JSON pose file per frame
+    // when objects exist. The recorder cadence and physical timestamps are shared.
+    if (!sim.config().objects.empty()) {
+        const auto poses = body_states_json(sim);
+        const auto fluid_path = directory_ / name.str();
+        std::ofstream body_out(fluid_path.parent_path() / (fluid_path.stem().string() + "_bodies.json"));
+        body_out.exceptions(std::ios::failbit | std::ios::badbit);
+        Json contacts = Json::array();
+        for (const auto &e : pending_contacts_)
+            contacts.push_back(contact_event_json(e, sim.config().tank.min));
+        body_out << Json({{"time", sim.time()}, {"bodies", poses}, {"contacts", contacts}}).dump(2) << '\n';
+        pending_contacts_.clear();
+    }
 }
 
 /**
@@ -275,6 +529,51 @@ void Recorder::frame(const Simulation &sim) {
  */
 void Recorder::record(const Simulation &sim) {
     const auto j = diagnostics(sim, initial_energy_);
+
+    // Complete per-step contact history is independent of fluid frame cadence.
+    // Buffer events for replay only when frames are requested, avoiding growth in
+    // headless diagnostic-only runs. Pending events span the saved-frame interval.
+    rigid_contacts_ << rigid_contacts_json(sim).dump() << '\n';
+    rigid_contacts_.flush();
+    if (sim.config().write_frames)
+        for (auto e : sim.stats().rigid_contact.events) {
+            e.time += sim.time()-sim.stats().dt;
+            pending_contacts_.push_back(e);
+        }
+    rigid_contact_count_ += sim.stats().rigid_contact.events.size();
+    rigid_contact_work_ += sim.stats().rigid_contact.kinetic_change;
+    max_rigid_penetration_ = std::max(max_rigid_penetration_, sim.stats().rigid_contact.max_penetration);
+    // Bullet completion is finite-state completion, not the former custom
+    // solver's near-machine-precision contact tolerance. Depth remains measured.
+    if (!sim.stats().rigid_contact.step_completed)
+        ++rigid_contact_failures_;
+
+    // Wet containment is a separately reported FINDING. Solver completion must
+    // not be presented as validation of fluid-object nonpenetration.
+    if (j.contains("fluid_object_inside_count")) {
+        peak_inside_ = std::max(peak_inside_, j.at("fluid_object_inside_count").get<std::size_t>());
+        max_object_penetration_ = std::max(max_object_penetration_, j.at("fluid_object_penetration_max").get<double>());
+        fluid_entries_ += sim.stats().fluid_object_entered;
+    }
+
+    // Cache coupled energies from valid records, just like the fluid reference.
+    // Failed steps may leave invalid state, so finish() must not recompute them.
+    if (j.contains("coupled_total_energy")) {
+        last_coupled_energy_ = j.at("coupled_total_energy");
+        if (!has_coupled_energy_)
+            initial_coupled_energy_ = last_coupled_energy_;
+        has_coupled_energy_ = true;
+    }
+
+    // Record EVERY step, including zero impulses initially. These are independent
+    // of frame cadence and include tank reactions even in scenes without objects.
+    // A skipped divergence stage stays explicitly disabled with zero impulses.
+    pressure_reactions_ << Json({{"step", sim.step_count()}, {"time", sim.time()},
+        {"dt", sim.stats().dt},
+        {"density", stage_reactions_json(sim.stats().density_pressure, sim, true)},
+        {"divergence", stage_reactions_json(sim.stats().divergence_pressure, sim,
+                                            sim.config().divergence_correction)}}).dump() << '\n';
+    pressure_reactions_.flush();
 
     // Derive the header and row from the same ordered keys to keep columns aligned.
     if (!header_written_) {
@@ -351,7 +650,7 @@ Json Recorder::finish(const Simulation &sim, const std::string &error) {
     const double wall_seconds =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - start_).count();
     const bool valid = error.empty() && sim.finished() && density_failures_ == 0 &&
-                       divergence_failures_ == 0 && wall_failures_ == 0;
+                       divergence_failures_ == 0 && wall_failures_ == 0 && rigid_contact_failures_ == 0;
 
     // Keep the summary schema shared by the terminal and the experiment record.
     Json j = {{"status", !error.empty() ? "failed"
@@ -389,6 +688,30 @@ Json Recorder::finish(const Simulation &sim, const std::string &error) {
               {"max_density_iterations", max_density_iterations_},
               {"max_divergence_iterations", max_divergence_iterations_}};
 
+    if (!sim.config().objects.empty()) {
+        j["rigid_contact_events"] = rigid_contact_count_;
+        j["rigid_contact_enabled"] = sim.config().rigid_contact.enabled;
+        j["rigid_contact_failures"] = rigid_contact_failures_;
+        j["rigid_contact_last_attempt_step_completed"] = sim.stats().rigid_contact.step_completed;
+        j["rigid_contact_last_attempt_max_penetration"] = sim.stats().rigid_contact.max_penetration;
+        j["rigid_contact_last_attempt_substeps"] = sim.stats().rigid_contact.substeps;
+        j["rigid_backend"] = "Bullet 3.24 (double, planar)";
+        j["rigid_contact_completion_criterion"] = "finite state; not certified constraint convergence";
+        j["rigid_contact_max_penetration"] = max_rigid_penetration_;
+        j["rigid_contact_kinetic_change"] = rigid_contact_work_;
+        j["fluid_object_peak_inside_count"] = peak_inside_;
+        j["fluid_object_max_penetration"] = max_object_penetration_;
+        j["fluid_object_endpoint_entries"] = fluid_entries_;
+        j["fluid_object_containment_observation"] = peak_inside_ > 0 ?
+            "penetration observed" : "no endpoint penetration observed; not a continuous guarantee";
+    }
+    if (has_coupled_energy_) {
+        // Historical fields retain fluid-only semantics. Coupled energy adds only
+        // dynamic bodies; static wall reactions remain external to this system.
+        j["initial_coupled_energy"] = initial_coupled_energy_;
+        j["final_coupled_energy"] = last_coupled_energy_;
+        j["coupled_energy_change"] = last_coupled_energy_ - initial_coupled_energy_;
+    }
     // Replace the initial running status only when finalizing the experiment.
     std::ofstream out(directory_ / "summary.json");
     out.exceptions(std::ios::failbit | std::ios::badbit);
@@ -409,7 +732,7 @@ void print_run_summary(std::ostream &out, const Json &summary) {
          << " s | steps: " << summary.at("steps")
          << " | particles: " << summary.at("particle_count")
          << " | wall time: " << summary.at("wall_seconds").get<double>() << " s\n";
-    text << "  Energy change: ";
+    text << (summary.contains("initial_coupled_energy") ? "  Fluid energy change: " : "  Energy change: ");
     if (summary.at("final_energy_change_percent").is_null())
         text << "n/a (initial energy approximately zero)";
     else
@@ -418,6 +741,9 @@ void print_run_summary(std::ostream &out, const Json &summary) {
     text << " (" << std::showpos << summary.at("final_energy_change").get<double>()
          << std::noshowpos << " J; initial: " << summary.at("initial_energy").get<double>()
          << " J)\n";
+    if (summary.contains("initial_coupled_energy"))
+        text << "  Fluid + dynamic bodies energy change: " << summary.at("coupled_energy_change").get<double>()
+             << " J; initial: " << summary.at("initial_coupled_energy").get<double>() << " J\n";
     text << std::setprecision(4) << "  Peak compression: mean "
          << 100.0 * summary.at("peak_compression_mean").get<double>() << "% | max "
          << 100.0 * summary.at("peak_compression_max").get<double>() << "%\n";

@@ -5,22 +5,47 @@
 #include <stdexcept>
 namespace apple {
 double choose_timestep(const Config &config, const Particles &particles, double time,
-                       double previous_dt, std::size_t step_count) {
+                       double previous_dt, std::size_t step_count,
+                       const std::vector<RigidBody2D> &bodies) {
     double dt = config.initial_dt;
+
+    // Bound the speed of the entire PHYSICAL surface, including rotating corners.
+    // Constant angular speed still causes centripetal point acceleration omega²*r.
+    // Dynamic points also accelerate under gravity; prescribed objects do not.
+    double boundary_speed = 0.0, boundary_acceleration = 0.0;
+    for (const auto &body : bodies) {
+        if (body.motion == BodyMotion::Static)
+            continue;
+        const double radius = body.shape == BodyShape::Circle ? body.radius : 0.5 * body.size.norm();
+        boundary_speed = std::max(boundary_speed,
+            body.linear_velocity.norm() + std::abs(body.angular_velocity) * radius);
+        boundary_acceleration = std::max(boundary_acceleration,
+            body.angular_velocity * body.angular_velocity * radius +
+            (body.motion == BodyMotion::Dynamic ? config.gravity.norm() : 0.0));
+    }
 
     // A fixed run retains initial_dt; an adaptive run also limits growth and motion.
     if (config.adaptive) {
-        double max_speed = 0.0;
+        double max_speed = boundary_speed;
         for (const auto &v : particles.velocity)
             max_speed = std::max(max_speed, v.norm());
         const double velocity_bound = config.cfl * config.spacing / std::max(max_speed, 1e-12);
         const double acceleration_bound =
-            std::sqrt(config.cfl * config.spacing / std::max(config.gravity.norm(), 1e-12));
+            std::sqrt(config.cfl * config.spacing /
+                      std::max({config.gravity.norm(), boundary_acceleration, 1e-12}));
         dt = std::min({step_count == 0 ? config.initial_dt : 1.1 * previous_dt, config.max_dt,
                        velocity_bound, acceleration_bound});
         if (dt < config.min_dt)
             throw std::runtime_error("Stability bound requires timestep below min_dt");
     }
+
+    // A fixed run must not silently ignore a fast prescribed wall. Refuse an
+    // unsafe requested step rather than secretly changing its fixed cadence.
+    const double motion_bound = std::min(
+        config.cfl * config.spacing / std::max(boundary_speed, 1e-12),
+        std::sqrt(config.cfl * config.spacing / std::max(boundary_acceleration, 1e-12)));
+    if (!config.adaptive && std::min(dt, config.duration - time) > motion_bound)
+        throw std::runtime_error("Fixed timestep exceeds boundary motion bound; use adaptive time");
 
     // The final partial step may be shorter than the configured adaptive minimum.
     return std::min(dt, config.duration - time);

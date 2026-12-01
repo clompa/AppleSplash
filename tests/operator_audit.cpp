@@ -1,5 +1,6 @@
 #include "sph_operators.h"
 #include "config.h"
+#include "scene_initialization.h"
 #include <Eigen/Dense>
 #include <algorithm>
 #include <cmath>
@@ -19,7 +20,8 @@ Eigen::VectorXd flatten(const Positions &vectors) {
     return result;
 }
 
-void audit(bool corner, double boundary_spacing, double depth) {
+void audit(bool corner, double boundary_spacing, double depth, bool with_circle = false,
+           BodyShape shape = BodyShape::Circle) {
     Config c;
     c.spacing = 0.025;
     c.boundary_spacing = boundary_spacing;
@@ -27,15 +29,23 @@ void audit(bool corner, double boundary_spacing, double depth) {
     c.support_radius = 0.1;
     c.tank = {{0, 0}, {1, 1}};
     c.block = corner ? Box{{0, 0}, {0.15, 0.15}} : Box{{0.4, 0}, {0.55, 0.15}};
+    // A curved boundary exercises the same operators with different geometry.
+    // Keep the patch small enough to form a dense, all-pairs finite-difference J.
+    if (with_circle) {
+        c.block = {{0.36, 0.3}, {0.64, 0.55}};
+        c.objects.push_back({"circle", {0.5, 0.4}, 0.08, 600.0});
+        if (shape == BodyShape::Rectangle) {
+            c.objects[0].shape = shape;
+            c.objects[0].size = {0.16, 0.08};
+            c.objects[0].angle = 0.4;
+        }
+    }
     c.validate();
-    const TankBoundaries walls(c);
+    const SceneBoundaries walls(c);
     const auto &boundary = walls.samples();
     Particles p;
-    for (std::size_t y = 0; y < c.ny(); ++y)
-        for (std::size_t x = 0; x < c.nx(); ++x) {
-            p.position.push_back(c.block.min + c.spacing * Vec2(x+0.5, y+0.5));
-            p.velocity.push_back(Vec2::Zero());
-        }
+    p.position = sample_initial_fluid(c);
+    p.velocity.assign(p.position.size(), Vec2::Zero());
     SphOperators geometry(c, boundary);
     geometry.rebuild(p, boundary);
     const auto positions = p.position;
@@ -110,7 +120,8 @@ void audit(bool corner, double boundary_spacing, double depth) {
     for (Eigen::Index i = 0; i < n; ++i)
         require(std::abs(p.density_ratio[i]-reference_density[i]) < 1e-12,
                 "pressure correction changed geometry/density");
-    std::cout << (corner ? "corner" : "straight") << " ds=" << boundary_spacing
+    std::cout << (with_circle ? (shape == BodyShape::Circle ? "circle" : "rectangle") :
+                  corner ? "corner" : "straight") << " ds=" << boundary_spacing
               << " depth=" << depth << " density=" << density_error << " rate=" << rate_error
               << " divergence=" << divergence_error << " diagonal(relative)=" << diagonal_error
               << " adjoint=" << correction_error << '\n';
@@ -127,6 +138,8 @@ int main() {
             for (double spacing : {0.025, 0.0125, 0.02})
                 for (double depth : {0.7, 2.3})
                     audit(corner, spacing, depth);
+        audit(false, 0.02, 0.7, true);
+        audit(false, 0.02, 0.7, true, BodyShape::Rectangle);
         return 0;
     } catch (const std::exception &e) {
         std::cerr << e.what() << '\n';

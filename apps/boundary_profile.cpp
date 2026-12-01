@@ -113,7 +113,7 @@ double corner_matching_offset(Config c) {
                                             fluid.front(), kernel);
     auto density = [&](double offset) {
         c.boundary_offset_ratio = offset / c.spacing;
-        const TankBoundaries walls(c);
+        const SceneBoundaries walls(c);
         return fluid_part + contribution(walls.samples().position, walls.samples().volume,
                                           fluid.front(), kernel);
     };

@@ -167,6 +167,37 @@ def main():
                                 capture_output=True, text=True)
         assert result.returncode == 0, result.stdout + result.stderr
         assert (direct / "diagnostics.csv").is_file()
+
+        # A fixed circle survives resolved-config recording and reload. Filtering
+        # the initial lattice must preserve contiguous IDs and report actual mass.
+        circle = json.loads(config.read_text())
+        circle["scene"]["fluid_block"] = {"min": [0.1, 0.1], "max": [0.4, 0.4]}
+        circle["scene"]["objects"] = [{"id": "circle", "shape": "circle", "motion": "static",
+            "position": [0.25, 0.25], "radius": 0.08, "density": 600, "angle": 0.2}]
+        circle["output"]["write_frames"] = True
+        circle_config = work / "fixed_circle.json"
+        circle_config.write_text(json.dumps(circle))
+        circle_run = work / "fixed circle"
+        result = launch(circle_config, circle_run)
+        assert result.returncode == 0, result.stdout + result.stderr
+        resolved = json.loads((circle_run / "config.json").read_text())
+        metadata = json.loads((circle_run / "metadata.json").read_text())
+        count = metadata["particle_count"]
+        assert 0 < count < metadata["candidate_particle_count"]
+        assert metadata["initial_excluded_particle_count"] == metadata["candidate_particle_count"] - count
+        assert resolved["sampling"]["expected_particle_count"] == count
+
+        # Verify the actual saved frame, rather than only trusting the metadata.
+        with (circle_run / "frames/frame_000000.csv").open() as stream:
+            frame = list(csv.DictReader(stream))
+        assert [int(row["id"]) for row in frame] == list(range(count))
+        assert all(math.hypot(float(row["x"])-0.25, float(row["y"])-0.25) >= 0.0925 for row in frame)
+        assert math.isclose(metadata["initial_fluid_mass"], count * metadata["particle_mass"])
+        rerun = work / "fixed circle round trip"
+        result = launch(circle_run / "config.json", rerun)
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert (rerun / "frames/frame_000000.csv").read_bytes() == (circle_run / "frames/frame_000000.csv").read_bytes()
+
         # Nonzero energy and changing timesteps: compare every aggregate to the CSV.
         energy_config = json.loads(config.read_text())
         energy_config["scene"] = {"fluid_block": {"min": [0.3, 0.3], "max": [0.4, 0.4]},

@@ -4,7 +4,8 @@
 
 namespace apple {
 SphOperators::SphOperators(const Config &config, const BoundarySamples &boundaries)
-    : area_(config.area()), rest_density_(config.rest_density), kernel_(config.support_radius),
+    : area_(config.area()), rest_density_(config.rest_density), mass_(config.mass()),
+      kernel_(config.support_radius),
       fluid_grid_(config.support_radius), boundary_grid_(config.support_radius) {
     boundary_grid_.build(boundaries.position);
 }
@@ -13,11 +14,21 @@ void SphOperators::rebuild(Particles &particles, const BoundarySamples &boundari
     const auto &positions = particles.position;
     const std::size_t particle_count = positions.size();
 
-    // Rebuild the moving-fluid search grid and resize the per-particle caches.
+    // Both geometries may have moved. Rebuild boundary search as well, otherwise
+    // samples that changed grid cells would silently disappear from neighborhoods.
     fluid_grid_.build(positions);
+    boundary_grid_.build(boundaries.position);
+    boundary_velocities_ = boundaries.velocity;
+    // Reactions must use the same sample ownership and geometry as the gradients,
+    // including when the body moves before the following divergence projection.
+    boundary_positions_ = boundaries.position;
+    boundary_owners_ = boundaries.body_id;
+    has_boundary_motion_ = std::any_of(boundary_velocities_.begin(), boundary_velocities_.end(),
+        [](const Vec2 &v) { return v.x() != 0.0 || v.y() != 0.0; });
     fluid_neighbors_.resize(particle_count);
     boundary_neighbors_.resize(particle_count);
     fluid_gradients_.resize(particle_count);
+    boundary_gradients_.resize(particle_count);
     particles.density_ratio.resize(particle_count);
     particles.density_rate.resize(particle_count);
     particles.divergence.resize(particle_count);
@@ -30,6 +41,8 @@ void SphOperators::rebuild(Particles &particles, const BoundarySamples &boundari
         boundary_neighbors_[i] = boundary_grid_.query(positions[i], boundaries.position);
         auto &gradients = fluid_gradients_[i];
         gradients.clear();
+        auto &boundary_gradients = boundary_gradients_[i];
+        boundary_gradients.clear();
         double density_ratio = 0.0, fluid_gradient_squared_sum = 0.0;
         Vec2 total_gradient = Vec2::Zero();
 
@@ -45,18 +58,19 @@ void SphOperators::rebuild(Particles &particles, const BoundarySamples &boundari
         }
 
         // Akinci V_b is an area in 2D: V_b*W is dimensionless density support.
-        // Stationary samples affect the fluid gradient but have no velocity unknowns.
+        // Prescribed samples affect the fluid gradient but have no velocity unknowns.
         for (auto b : boundary_neighbors_[i]) {
             density_ratio +=
                 boundaries.volume[b] * kernel_.value((positions[i] - boundaries.position[b]).norm());
-            total_gradient +=
-                boundaries.volume[b] * kernel_.gradient(positions[i] - boundaries.position[b]);
+            const Vec2 gradient = boundaries.volume[b] * kernel_.gradient(positions[i] - boundaries.position[b]);
+            boundary_gradients.push_back({b, gradient});
+            total_gradient += gradient;
         }
 
         // Store the rest-density-normalized estimate and guard singular neighborhoods.
         particles.density_ratio[i] = density_ratio;
         gradient_sum_[i] = total_gradient;
-        // BK15 Eq. 8 in rest-volume form. Fixed boundaries have no velocity DOFs,
+        // BK15 Eq. 8 in rest-volume form. Prescribed boundaries have no velocity DOFs,
         // so they enter the sum gradient but NOT neighbor_squared_sum.
         // Equivalently D_i = |J_i|²: J_ii=G_i, J_ij=-g_ij for fluid j != i.
         const double diagonal = total_gradient.squaredNorm() + fluid_gradient_squared_sum;
@@ -73,18 +87,23 @@ void SphOperators::rebuild(Particles &particles, const BoundarySamples &boundari
 }
 
 /**
- * @brief Evaluate the continuity equation with stationary wall velocities.
+ * @brief Evaluate continuity with prescribed boundary-relative velocities.
  */
 void SphOperators::update_rates(Particles &particles) const {
     const auto &velocities = particles.velocity;
     for (std::size_t i = 0; i < velocities.size(); ++i) {
-        // Includes stationary boundary terms because gradient_sum includes walls.
-        // With J_ii=G_i and J_ij=-g_ij, this is d_i=(J v)_i. There is no
-        // -v_b dot (V_b grad W_ib) term because this component assumes v_b=0.
+        // d_i = sum_j A*(v_i-v_j).grad W_ij
+        //     + sum_b V_b*(v_i-v_b).grad W_ib.
+        // The v_i part is already in G_i; subtract the prescribed neighbor terms.
         double normalized_density_rate = velocities[i].dot(gradient_sum_[i]);
         for (const auto &neighbor_gradient : fluid_gradients_[i])
             normalized_density_rate -=
                 velocities[neighbor_gradient.index].dot(neighbor_gradient.value);
+        // Skip the all-static loop to preserve historical signed-zero arithmetic
+        // and avoid extra pair work in the common tank-only experiment.
+        if (has_boundary_motion_)
+            for (const auto &g : boundary_gradients_[i])
+                normalized_density_rate -= boundary_velocities_[g.index].dot(g.value);
         particles.density_rate[i] = normalized_density_rate; // (D rho / Dt) / rho_0 [1/s]
         particles.divergence[i] =
             -normalized_density_rate / std::max(particles.density_ratio[i], 1e-12);
@@ -92,7 +111,8 @@ void SphOperators::update_rates(Particles &particles) const {
 }
 
 void SphOperators::apply_pressure(Particles &particles,
-                                  const std::vector<double> &coefficients) const {
+                                  const std::vector<double> &coefficients,
+                                  PressureReactions *reactions, PressureApplication source) const {
     for (std::size_t i = 0; i < particles.velocity.size(); ++i) {
         // Own constraint: G_i includes both fluid and Akinci boundary gradients.
         // Its boundary part is -c_i sum_b V_b grad W_ib (no boundary coefficient).
@@ -102,6 +122,17 @@ void SphOperators::apply_pressure(Particles &particles,
         for (const auto &g : fluid_gradients_[i])
             correction += coefficients[g.index] * g.value;
         particles.velocity[i] -= correction;
+
+        // For this SAME applied coefficient, the boundary share of fluid motion is
+        // delta_v_i,b = -c_i * V_b * grad W_ib. Deliver -m_i*delta_v_i,b to its body
+        // at x_b. Fluid-fluid pressure shares have no rigid-body counterpart.
+        // Do not recompute a second pressure force or multiply by dt again.
+        if (reactions && coefficients[i] != 0.0)
+            for (const auto &g : boundary_gradients_[i]) {
+                const Vec2 body_impulse = mass_ * coefficients[i] * g.value;
+                reactions->add(boundary_owners_[g.index], boundary_positions_[g.index],
+                               body_impulse, source);
+            }
     }
 }
 } // namespace apple

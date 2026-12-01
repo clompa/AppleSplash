@@ -8,4 +8,10 @@ namespace apple {
  * Bottom corners are shared once; side endpoints reach the physical rim height.
  */
 Positions sample_tank_surface(const Vec2 &size, double max_spacing, double offset);
+/** Uniform local circle ring at physical_radius-offset. The final angle is <2*pi,
+ * so the first/last sample is never duplicated. Spacing is an arc-length target.
+ */
+Positions sample_circle_surface(double physical_radius, double max_spacing, double offset);
+/** Inset four-edge perimeter, centered locally. Each corner occurs exactly once. */
+Positions sample_rectangle_surface(const Vec2 &size, double max_spacing, double offset);
 } // namespace apple

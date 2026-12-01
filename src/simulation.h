@@ -4,7 +4,7 @@
 
 namespace apple {
 /**
- * @brief Single-threaded 2D fluid solver with fixed tank boundaries.
+ * @brief Single-threaded 2D fluid solver with static, prescribed or dynamic bodies.
  * A step predicts gravity, corrects density, advects, then optionally corrects divergence.
  * The explicit wall-velocity constraint is additional to the SPH pressure response.
  */
@@ -78,15 +78,15 @@ class Simulation {
     }
 
     /**
-     * @brief Read stationary boundary samples.
+     * @brief Read current world-space boundary samples.
      */
     const BoundarySamples &boundaries() const {
-        return walls_.samples();
+        return boundaries_.samples();
     }
 
-    /** Read body poses. Currently the tank is the only body and remains static. */
+    /** Read tank and object poses at the current simulation time. */
     const std::vector<RigidBody2D> &rigid_bodies() const {
-        return walls_.bodies();
+        return boundaries_.bodies();
     }
 
     /**
@@ -119,6 +119,8 @@ class Simulation {
 
     /**
      * @brief Read the most recent step diagnostics.
+     * Includes per-body pressure impulses for both stages. Dynamic bodies consume
+     * these after the solves; static and prescribed bodies only record them.
      */
     const StepStats &stats() const {
         return stats_;
@@ -132,6 +134,7 @@ class Simulation {
   private:
     Config config_;
     Particles particles_;
+    SceneBoundaries boundaries_;
     TankBoundaries walls_;
     SphOperators operators_;
     double time_ = 0.0, previous_dt_;

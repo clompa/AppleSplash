@@ -1,0 +1,73 @@
+#include "rigid_geometry.h"
+#include <algorithm>
+#include <cmath>
+
+namespace apple {
+Vec2 rotate(const Vec2 &local, double angle) {
+    // Avoid changing the arithmetic of historical unrotated static scenes.
+    if (angle == 0.0)
+        return local;
+    const double c = std::cos(angle), s = std::sin(angle);
+    return {c * local.x() - s * local.y(), s * local.x() + c * local.y()};
+}
+
+Positions rectangle_corners(const Vec2 &size) {
+    const Vec2 h = 0.5 * size;
+    return {{-h.x(), -h.y()}, {h.x(), -h.y()}, {h.x(), h.y()}, {-h.x(), h.y()}};
+}
+
+double object_distance(const Vec2 &point, const ObjectConfig &object) {
+    const Vec2 local = rotate(point - object.position, -object.angle);
+    if (object.shape == BodyShape::Circle)
+        return local.norm() - object.radius;
+
+    // Outside a rectangle, distance is to the closest face or corner. Inside,
+    // the negative distance is to the closest face. This gives rounded clearance
+    // around physical corners rather than excluding an oversized square region.
+    const Vec2 q = local.cwiseAbs() - 0.5 * object.size;
+    return q.cwiseMax(0.0).norm() + std::min(q.maxCoeff(), 0.0);
+}
+
+bool object_penetrates_segment(const ObjectConfig &object, const Vec2 &a, const Vec2 &b) {
+    if (object.shape == BodyShape::Circle) {
+        const Vec2 edge = b - a;
+        const double t = std::clamp((object.position - a).dot(edge) / edge.squaredNorm(), 0.0, 1.0);
+        return (object.position - (a + t * edge)).norm() < object.radius;
+    }
+
+    // Transform the finite segment into the rectangle frame, then intersect its
+    // parameter interval with the OPEN interior of each axis-aligned slab.
+    const Vec2 start = rotate(a - object.position, -object.angle);
+    const Vec2 delta = rotate(b - a, -object.angle);
+    const Vec2 half = 0.5 * object.size;
+    double enter = 0.0, leave = 1.0;
+    for (int axis = 0; axis < 2; ++axis) {
+        if (delta[axis] == 0.0) {
+            if (std::abs(start[axis]) >= half[axis])
+                return false;
+            continue;
+        }
+        const double first = (-half[axis] - start[axis]) / delta[axis];
+        const double last = (half[axis] - start[axis]) / delta[axis];
+        enter = std::max(enter, std::min(first, last));
+        leave = std::min(leave, std::max(first, last));
+    }
+    return enter < leave;
+}
+
+Positions body_outline(const RigidBody2D &body) {
+    Positions local;
+    if (body.shape == BodyShape::Rectangle) {
+        local = rectangle_corners(body.size);
+    } else {
+        // The circle outline shows the physical radius, independently of samples.
+        for (std::size_t k = 0; k < 128; ++k) {
+            const double theta = 2.0 * std::acos(-1.0) * k / 128;
+            local.emplace_back(body.radius * std::cos(theta), body.radius * std::sin(theta));
+        }
+    }
+    for (auto &point : local)
+        point = body.position + rotate(point, body.angle);
+    return local;
+}
+} // namespace apple
