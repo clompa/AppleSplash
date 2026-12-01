@@ -5,8 +5,9 @@ solver, experiment recorder, and optional Polyscope viewer are separate. This is
 an educational baseline, not an experimentally validated water solver.
 
 Walls use Akinci surface samples with effective boundary volumes (areas in 2D),
-shared by both DFSPH projections. Body-local sample data prepares later rigid-body
-coupling; only stationary walls are implemented. Independent operator checks and
+shared by both DFSPH projections. Configurable circles and rectangles support
+static, prescribed and dynamic motion. Bullet 3.24 handles planar solid motion
+and tank contact; opposite DFSPH pressure impulses provide two-way coupling. Independent operator checks and
 recorded hydrostatic/impact/dam-break experiments exercise this implementation.
 Known limitations include numerical dissipation, free-surface deficiency and a
 local compression peak above the regression threshold; measured results appear below.
@@ -48,20 +49,78 @@ Pass the `records/` directory when using those replay, plotting or video tools:
 uv run --locked python scripts/video.py outputs/01_hydrostatic/records
 ```
 
+The November comparison campaign lives in `experiments/29nov_milestone/`, with
+matched copies under `divergence_off/`. Build once, then launch a bounded batch:
+
+```bash
+MILESTONE_JOBS=2 MILESTONE_PREFIX=29nov_repeat bash experiments/29nov_milestone/run_all.sh
+MILESTONE_JOBS=2 MILESTONE_PREFIX=29nov_off_repeat bash experiments/29nov_milestone/divergence_off/run_all.sh
+```
+
+Both runners use the managed launcher, so each `outputs/<prefix>_<case>/` owns
+its frozen inputs/executable, source provenance, `status.json`, console log and
+`records/`. Derived plots go in `analysis/`. Choose a new prefix for repeat runs;
+existing outputs are never overwritten. The personal presentation workspace at
+`artifacts/29nov_progress_presentation/` is preserved locally and ignored.
+
 Recorded outputs, executables and personal reference documents are ignored by Git.
 A fresh clone reproduces results from the committed configs and analysis scripts;
 it does not include local recordings or the preserved legacy executable.
 
 ## Build and run
 
-Requirements: CMake 3.18+, a C++17 compiler, Eigen, and network access on the first
-build to obtain the pinned nlohmann/json header. No graphics libraries are needed
+Requirements: CMake 3.18+, a C++17 compiler, Eigen, Bullet 3.24 with its
+double-precision libraries, and network access on the first build to obtain the pinned nlohmann/json header. No graphics libraries are needed
 for the headless simulator.
 
 ```bash
 ./scripts/build.sh
 ./scripts/run_experiment.sh --plot experiments/reference_cases/dam_break.json outputs/my_dam_break
 ```
+
+On Debian/Ubuntu, `libbullet-dev` provides the required `*-float64` libraries.
+Alternatively, pass `-DBULLET_SOURCE_ROOT=/path/to/bullet3` to `scripts/build.sh`
+for a Bullet 3.24 checkout; CMake builds its CPU libraries in double precision.
+The adapter uses Bullet's planar convex collision algorithms, XY translation and
+Z rotation. No GUI or PyBullet dependency is required.
+
+Three-second presentation scenes and short smoke cases are in
+`experiments/reference_cases/bullet_presentation/`. For example:
+
+```bash
+python3 scripts/experiment.py run dam_break_bullet_circle
+python3 scripts/experiment.py run dam_break_bullet_rectangle
+./scripts/view_experiment.sh outputs/dam_break_bullet_rectangle/records
+uv run --locked python scripts/video.py outputs/dam_break_bullet_rectangle/records \
+  --view tank --out outputs/dam_break_bullet_rectangle/analysis/demo.mp4
+```
+
+Video export defaults to `--view all`, including every escaped droplet. For slides,
+`--view tank` fixes the camera on the tank and labels the off-camera fluid count.
+It changes presentation only; recorded particle/body trajectories are preserved.
+
+The scenes retain the 1.3 Akinci offset and the existing pressure solver settings.
+The circle uses density 1200 kg/m³ and a smaller maximum timestep; the rectangle
+uses 600 kg/m³. These are demonstration choices, not a buoyancy validation. Adjust
+`scene.objects[0]` for position, circle `radius` or rectangle `size`, angle,
+initial velocities, density and motion mode. Tank solid walls extend outwards;
+the configured inner tank faces and open top are preserved.
+
+`rigid_contact` controls `enabled`, `restitution`, `restitution_threshold`,
+`max_solver_iterations`, `max_substeps`, `collision_margin` [m] and
+`wall_thickness` [m]. Zero distances resolve to 0.01 fluid spacings and one fluid
+spacing respectively; the resolved distances and Bullet version are recorded in
+`metadata.json`. Rigid friction, damping and sleeping are
+currently disabled. Fluid viscosity/friction and fluid-object geometric fallback
+are unchanged.
+
+Bullet contact records contain applied normal impulses and manifold depths.
+`step_completed` means finite planar engine-state completion; it does not certify
+constraint convergence or nonpenetration. `substeps` counts explicit solid steps,
+and `solver_iteration_limit` records the configured limit rather than an inferred
+number of iterations. Split positional stabilization
+is separate from the physical impulse/work ledger; momentum-budget plots may
+therefore show a positional contribution to angular residuals.
 
 The launcher checks the build on each invocation; CMake recompiles only what
 changed. Optional `--plot` generates plots in the run's `plots/` directory after a

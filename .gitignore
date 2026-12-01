@@ -8,3 +8,6 @@ __pycache__/
 /imgui.ini
 /clompa_docs/
 /docs/
+
+# Personal presentation workspace: sources, generated decks and application profiles.
+/artifacts/29nov_progress_presentation/
