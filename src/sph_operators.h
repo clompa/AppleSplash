@@ -24,6 +24,18 @@ class SphOperators {
     void apply_pressure(Particles &particles, const std::vector<double> &coefficients,
                         PressureReactions *reactions = nullptr,
                         PressureApplication source = PressureApplication::Iteration) const;
+    /** XSPH velocity smoothing (artificial viscosity), applied as a velocity filter:
+     * v_i += epsilon * sum_j w_ij (v_j - v_i),  w_ij = A W_ij / ((s_i + s_j) / 2).
+     * Symmetric weights (w_ij = w_ji) make pair changes equal and opposite, so total fluid
+     * momentum is conserved. Kinetic energy cannot increase while epsilon * sum_j w_ij <= 1
+     * for every i (bulk sum_j w_ij ~ 0.9 at R = 4 spacings, so typical epsilon <= 0.1 is far
+     * inside; the [0, 1] config range relies on it only loosely). Fluid-fluid only: boundary
+     * samples are excluded, so walls stay free-slip and body reaction ledgers stay exact.
+     * Uses the neighbour lists and density ratios of the last rebuild(), which must match
+     * the current positions. All changes come from the input velocities (order-independent).
+     * epsilon == 0 returns immediately, leaving velocities bitwise unchanged.
+     */
+    void apply_xsph(Particles &particles, double epsilon) const;
     const std::vector<double> &inverse_diagonal() const {
         return inverse_diagonal_;
     }

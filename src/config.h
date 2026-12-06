@@ -29,6 +29,10 @@ struct Config {
     double support_radius = 0.04;
     std::optional<std::size_t> expected_count;
 
+    // XSPH velocity smoothing (artificial viscosity), dimensionless fraction in [0, 1]
+    // applied once per step. 0 disables it and reproduces results without XSPH exactly.
+    double xsph_epsilon = 0.0;
+
     // Independent target surface spacing [m]; offset remains relative to fluid spacing.
     // Starting offset for the tested R=4*spacing layout, not a universal calibration.
     double boundary_spacing = 0.01, boundary_offset_ratio = 1.3;

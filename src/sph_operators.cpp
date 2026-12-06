@@ -110,6 +110,34 @@ void SphOperators::update_rates(Particles &particles) const {
     }
 }
 
+void SphOperators::apply_xsph(Particles &particles, double epsilon) const {
+    // Off by default: skip all arithmetic so disabled runs reproduce old results exactly.
+    if (epsilon == 0.0)
+        return;
+    const auto &positions = particles.position;
+    const auto &velocities = particles.velocity;
+    const auto &density_ratio = particles.density_ratio;
+
+    // Pass 1: compute every change from the SAME old velocities (Jacobi snapshot).
+    // Updating in place would make the result depend on particle order and break
+    // the pairwise cancellation that conserves momentum.
+    Positions smoothing(velocities.size(), Vec2::Zero());
+    for (std::size_t i = 0; i < velocities.size(); ++i)
+        for (auto j : fluid_neighbors_[i]) {
+            if (i == j)
+                continue; // v_i - v_i = 0; skip the self term.
+            // Neighbour volume A/s with the pair-averaged density ratio: w_ij == w_ji
+            // bitwise (same distance, commutative sum), so pair changes cancel exactly.
+            const double weight = area_ * kernel_.value((positions[i] - positions[j]).norm()) /
+                                  (0.5 * (density_ratio[i] + density_ratio[j]));
+            smoothing[i] += weight * (velocities[j] - velocities[i]);
+        }
+
+    // Pass 2: apply the fraction epsilon of each change.
+    for (std::size_t i = 0; i < velocities.size(); ++i)
+        particles.velocity[i] += epsilon * smoothing[i];
+}
+
 void SphOperators::apply_pressure(Particles &particles,
                                   const std::vector<double> &coefficients,
                                   PressureReactions *reactions, PressureApplication source) const {
