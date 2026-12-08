@@ -1,5 +1,6 @@
 #include "boundaries.h"
 #include "config.h"
+#include "parallel.h"
 #include "scene_initialization.h"
 #include "simulation.h"
 #include "sph_operators.h"
@@ -150,6 +151,47 @@ void approaching_pair_slows_relative_motion() {
           "no sideways velocity appears");
 }
 
+void parallel_matches_serial_above_cutoff() {
+    Config c = scene();
+    c.spacing = c.boundary_spacing = 0.01;
+    c.support_radius = 0.04;
+    c.validate();
+    Patch patch(c);
+    check(patch.particles.velocity.size() > parallel_particle_threshold,
+          "fixture must exercise the OpenMP path");
+    randomize(patch.particles, 42);
+    const Particles before = patch.particles;
+    const double epsilon = 0.1;
+    const auto expected = reference_xsph(c, before, epsilon);
+    Particles serial = before, parallel = before, disabled = before;
+#ifdef _OPENMP
+    const int previous_threads = omp_get_max_threads();
+    const int previous_dynamic = omp_get_dynamic();
+    omp_set_dynamic(0);
+    omp_set_num_threads(1);
+#endif
+    patch.operators.apply_xsph(serial, epsilon);
+#ifdef _OPENMP
+    omp_set_num_threads(4);
+#endif
+    patch.operators.apply_xsph(parallel, epsilon);
+    patch.operators.apply_xsph(disabled, 0.0);
+    check(serial.velocity == parallel.velocity, "enabled XSPH differs between serial and four threads");
+    check(disabled.velocity == before.velocity, "large disabled XSPH fixture must be unchanged");
+    double error = 0.0;
+    for (std::size_t i = 0; i < expected.size(); ++i)
+        error = std::max(error, (parallel.velocity[i]-expected[i]).norm());
+    check(error < 1e-13, "parallel XSPH differs from independent all-pairs formula");
+    check((momentum(parallel)-momentum(before)).norm() < 1e-11,
+          "parallel XSPH changes momentum beyond rounding");
+    check(kinetic_energy(parallel, 1.0) < kinetic_energy(before, 1.0),
+          "parallel fixture must dissipate nonuniform velocity");
+#ifdef _OPENMP
+    omp_set_num_threads(previous_threads);
+    omp_set_dynamic(previous_dynamic);
+#endif
+}
+
 void config_range_and_round_trip() {
     Config c = scene();
     c.xsph_epsilon = 0.05;
@@ -199,6 +241,7 @@ int main() {
     uniform_flow_is_unchanged();
     matches_reference_conserves_momentum_and_dissipates();
     approaching_pair_slows_relative_motion();
+    parallel_matches_serial_above_cutoff();
     config_range_and_round_trip();
     simulation_uses_epsilon();
     std::cout << "XSPH tests passed\n";

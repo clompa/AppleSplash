@@ -127,7 +127,7 @@ void SphOperators::apply_xsph(Particles &particles, double epsilon) const {
     // Updating in place would make the result depend on particle order and break
     // the pairwise cancellation that conserves momentum.
     Positions smoothing(velocities.size(), Vec2::Zero());
-    for (std::size_t i = 0; i < velocities.size(); ++i)
+    for_each_particle(velocities.size(), [&](std::size_t i) {
         for (auto j : fluid_neighbors_[i]) {
             if (i == j)
                 continue; // v_i - v_i = 0; skip the self term.
@@ -137,10 +137,14 @@ void SphOperators::apply_xsph(Particles &particles, double epsilon) const {
                                   (0.5 * (density_ratio[i] + density_ratio[j]));
             smoothing[i] += weight * (velocities[j] - velocities[i]);
         }
+    });
 
+    // Pass 1 joins before any velocity is changed. Preserve each particle's
+    // neighbor order and the same two-pass snapshot with any thread count.
     // Pass 2: apply the fraction epsilon of each change.
-    for (std::size_t i = 0; i < velocities.size(); ++i)
+    for_each_particle(velocities.size(), [&](std::size_t i) {
         particles.velocity[i] += epsilon * smoothing[i];
+    });
 }
 
 void SphOperators::apply_pressure(Particles &particles,

@@ -435,6 +435,7 @@ Recorder::Recorder(const std::filesystem::path &directory, const Simulation &sim
                      {"smoothing_length", sim.config().support_radius / 2.0},
                      {"units", "SI, 2D slice with configured depth; density is volumetric"},
                      {"viscosity", 0.0},
+                     {"xsph_epsilon", sim.config().xsph_epsilon},
                      {"boundary_model", std::any_of(sim.config().objects.begin(), sim.config().objects.end(),
                          [](const ObjectConfig &o) { return o.motion == BodyMotion::Kinematic; }) ?
                          "akinci2012_prescribed" : "akinci2012_static"},

@@ -81,7 +81,8 @@ OMP_NUM_THREADS=4 OMP_DYNAMIC=FALSE \
 ```
 
 Independent particle loops parallelize geometry construction, continuity rates,
-pressure velocity corrections, pressure coefficients and warm histories. Grid
+pressure velocity corrections, pressure coefficients, warm histories and both
+XSPH passes when smoothing is enabled. Grid
 construction, neighbor traversal within a particle, convergence sums, contact,
 and body reaction accumulation retain serial order. Calls with fewer than 512
 particles use the serial path. Worker exceptions propagate after joining the
@@ -261,7 +262,11 @@ Edit `experiments/reference_cases/dam_break.json`. Missing parameters use defaul
 errors, and each run saves a fully resolved configuration that can be rerun.
 
 - `scene`: tank and initial fluid-block bounds; initial velocity.
-- `fluid`: rest density [kg/m³], slice depth [m], and gravity [m/s²].
+- `fluid`: rest density [kg/m³], slice depth [m], gravity [m/s²], and optional
+  `xsph_epsilon` in [0, 1] (default 0, disabled). XSPH is fluid-only velocity
+  smoothing before the pressure solves. Epsilon is dimensionless and applied
+  once per step, so its effect depends on the timestep; it is not a physical
+  viscosity coefficient. The selected epsilon is recorded in config and metadata.
 - `sampling`: particle spacing [m]; optional expected count as an assertion.
 - `boundaries`: `sample_spacing` is an independent target distance in metres
   (default 0.01 m). `inward_offset_ratio` (default 1.3) still multiplies fluid
@@ -342,7 +347,8 @@ not exercise every later impact or spill event.
 
 ## Physical assumptions and limitations
 
-- Unit-depth 2D slice by default; no air, viscosity, surface tension, or rigid bodies.
+- Unit-depth 2D slice by default; no air, physical viscosity, or surface tension.
+  Optional rigid circles/rectangles and XSPH velocity smoothing are supported.
 - Compression-only pressure: the method does not try to force the free surface to
   rest density or suppress all expansion. Low surface density is not by itself a
   failure. “Bulk” is a support-based diagnostic heuristic, not an exact surface detector.
