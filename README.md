@@ -1,6 +1,6 @@
 # Splash & Float: first 2D DFSPH implementation
 
-A readable, single-threaded C++17 dam-break simulator using Eigen. The numerical
+A readable C++17 dam-break simulator using Eigen, with optional OpenMP particle loops. The numerical
 solver, experiment recorder, and optional Polyscope viewer are separate. This is
 an educational baseline, not an experimentally validated water solver.
 
@@ -68,6 +68,26 @@ A fresh clone reproduces results from the committed configs and analysis scripts
 it does not include local recordings or the preserved legacy executable.
 
 ## Build and run
+
+OpenMP is optional and defaults to off. Enable it in a separate build tree:
+
+```bash
+BUILD_DIR=/home/clompa/spaces/AppleSplash/AppleSplash_openmp/build-openmp \
+  /home/clompa/spaces/AppleSplash/AppleSplash_openmp/scripts/build.sh -DAPPLE_ENABLE_OPENMP=ON
+OMP_NUM_THREADS=4 OMP_DYNAMIC=FALSE \
+  /home/clompa/spaces/AppleSplash/AppleSplash_openmp/build-openmp/dam_break \
+  /home/clompa/spaces/AppleSplash/AppleSplash_openmp/experiments/profiling/06_dam_break_circle_3s.json \
+  /home/clompa/spaces/AppleSplash/AppleSplash_openmp/outputs/my_openmp_run
+```
+
+Independent particle loops parallelize geometry construction, continuity rates,
+pressure velocity corrections, pressure coefficients and warm histories. Grid
+construction, neighbor traversal within a particle, convergence sums, contact,
+and body reaction accumulation retain serial order. Calls with fewer than 512
+particles use the serial path. Worker exceptions propagate after joining the
+team. Run metadata records the backend and runtime thread limit; provenance
+records the CMake option and optimization flags. Temporary phase-timing tools
+are under `/home/clompa/spaces/AppleSplash/AppleSplash_openmp/artifacts/profiling/`.
 
 Requirements: CMake 3.18+, a C++17 compiler, Eigen, Bullet 3.24 with its
 double-precision libraries, and network access on the first build to obtain the pinned nlohmann/json header. No graphics libraries are needed

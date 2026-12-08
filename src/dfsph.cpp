@@ -1,4 +1,5 @@
 #include "dfsph.h"
+#include "parallel.h"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -44,7 +45,7 @@ void warm_coefficients(const Particles &p, const SphOperators &geometry,
                        const std::vector<double> &residual, const std::vector<double> &history,
                        double dt, double scale, double relaxation, bool enabled,
                        std::vector<double> &coefficients) {
-    for (std::size_t i = 0; i < coefficients.size(); ++i) {
+    for_each_particle(coefficients.size(), [&](std::size_t i) {
         const double guess = enabled && history.size() == coefficients.size()
                                  ? history[i] / (scale * p.density_ratio[i])
                                  : 0.0;
@@ -54,13 +55,14 @@ void warm_coefficients(const Particles &p, const SphOperators &geometry,
         const double local_update =
             relaxation * std::max(residual[i], 0.0) * geometry.inverse_diagonal()[i] / dt;
         coefficients[i] = std::min(guess, local_update);
-    }
+    });
 }
 void store_history(const Particles &p, const std::vector<double> &accumulated, double scale,
                    std::vector<double> &history) {
     history.resize(accumulated.size());
-    for (std::size_t i = 0; i < history.size(); ++i)
+    for_each_particle(history.size(), [&](std::size_t i) {
         history[i] = scale * p.density_ratio[i] * accumulated[i];
+    });
 }
 
 // Eq. 8 and Algorithms 2/3 in area-normalized form: alpha=rho_i/(rho0² D_i)
@@ -71,7 +73,7 @@ void store_history(const Particles &p, const std::vector<double> &accumulated, d
 void pressure_coefficients(const SphOperators &geometry, const std::vector<double> &residual,
                            double dt, double relaxation, std::vector<double> &coefficients,
                            std::vector<double> &accumulated) {
-    for (std::size_t i = 0; i < coefficients.size(); ++i) {
+    for_each_particle(coefficients.size(), [&](std::size_t i) {
         const double increment = relaxation * residual[i] * geometry.inverse_diagonal()[i] / dt;
         const double next = std::max(accumulated[i] + increment, 0.0);
         // Clamp accumulated pressure, not its increment: stale warm pressure must
@@ -80,7 +82,7 @@ void pressure_coefficients(const SphOperators &geometry, const std::vector<doubl
         accumulated[i] = next;
         if (!std::isfinite(coefficients[i]))
             throw std::runtime_error("Non-finite DFSPH pressure coefficient");
-    }
+    });
 }
 // Compression alone cannot detect excessive warm pressure: it may leave an
 // expanding neighborhood. Active pressure must also have a small signed residual

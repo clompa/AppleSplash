@@ -29,7 +29,7 @@ cache = build / "CMakeCache.txt"
 settings = {}
 if cache.exists():
     for line in cache.read_text().splitlines():
-        if line.startswith(("EIGEN_ROOT:", "CMAKE_BUILD_TYPE:", "CMAKE_CXX_COMPILER:", "JSON_INCLUDE_DIR:", "APPLE_BUILD_VIEWER:", "POLYSCOPE_ROOT:", "BULLET_SOURCE_ROOT:", "APPLE_BULLET_INCLUDE:", "APPLE_BulletDynamics_LIBRARY:", "APPLE_BulletCollision_LIBRARY:", "APPLE_LinearMath_LIBRARY:")):
+        if line.startswith(("EIGEN_ROOT:", "CMAKE_BUILD_TYPE:", "CMAKE_CXX_COMPILER:", "CMAKE_CXX_FLAGS:", "CMAKE_CXX_FLAGS_RELEASE:", "CMAKE_EXE_LINKER_FLAGS:", "JSON_INCLUDE_DIR:", "APPLE_BUILD_VIEWER:", "APPLE_ENABLE_OPENMP:", "POLYSCOPE_ROOT:", "BULLET_SOURCE_ROOT:", "APPLE_BULLET_INCLUDE:", "APPLE_BulletDynamics_LIBRARY:", "APPLE_BulletCollision_LIBRARY:", "APPLE_LinearMath_LIBRARY:")):
             key, value = line.split("=", 1)
             settings[key.split(":")[0]] = value
 metadata = {"git_head": git("rev-parse", "HEAD"), "git_status": git("status", "--short"),

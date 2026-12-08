@@ -108,11 +108,12 @@ void Simulation::step() {
     // smoothed velocities, and it is fluid-only, so no body reaction is needed.
     operators_.apply_xsph(particles_, config_.xsph_epsilon);
 
-    // Predict boundary velocities under gravity without changing Bullet. Rebuild the velocity
-    // snapshot used by continuity; keep body positions frozen through both fluid
-    // projections. This preserves warm histories: it is not an arbitrary reset.
+    // Prediction changes boundary velocities, not positions or Akinci weights.
+    // Reuse geometry from initialization/the preceding step's final rebuild.
+    // Density projection updates rates from these velocities before its residual.
+    // This preserves warm histories: it is not an arbitrary state reset.
     if (boundaries_.predict_dynamics(acceleration, stats_.dt))
-        prepare_geometry();
+        operators_.refresh_boundary_velocities(boundaries_.samples());
 
     // Lines 13-15: Algorithm 3 and position integration, using cached geometry.
     stats_.density = project_density(stats_.dt);
