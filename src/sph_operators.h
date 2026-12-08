@@ -14,6 +14,12 @@ class SphOperators {
   public:
     explicit SphOperators(const Config &config, const BoundarySamples &boundaries);
     void rebuild(Particles &particles, const BoundarySamples &boundaries);
+    /** Refresh prescribed velocities without rebuilding position-dependent data.
+     * Fluid/boundary positions, sample identities and boundary weights must be
+     * unchanged since rebuild(). Does not update particle rates; call update_rates()
+     * before reading them (the density solver does this before its first residual).
+     */
+    void refresh_boundary_velocities(const BoundarySamples &boundaries);
     /** Eq. 6: compute (D rho/Dt)/rho0 [1/s], compression positive; divergence=-rate/s. */
     void update_rates(Particles &particles) const;
     /** Symmetric pressure update: v_i -= c_i G_i + sum_j c_j g_ij.

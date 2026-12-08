@@ -19,13 +19,11 @@ void SphOperators::rebuild(Particles &particles, const BoundarySamples &boundari
     // samples that changed grid cells would silently disappear from neighborhoods.
     fluid_grid_.build(positions);
     boundary_grid_.build(boundaries.position);
-    boundary_velocities_ = boundaries.velocity;
     // Reactions must use the same sample ownership and geometry as the gradients,
     // including when the body moves before the following divergence projection.
     boundary_positions_ = boundaries.position;
     boundary_owners_ = boundaries.body_id;
-    has_boundary_motion_ = std::any_of(boundary_velocities_.begin(), boundary_velocities_.end(),
-        [](const Vec2 &v) { return v.x() != 0.0 || v.y() != 0.0; });
+    refresh_boundary_velocities(boundaries);
     fluid_neighbors_.resize(particle_count);
     boundary_neighbors_.resize(particle_count);
     fluid_gradients_.resize(particle_count);
@@ -85,6 +83,12 @@ void SphOperators::rebuild(Particles &particles, const BoundarySamples &boundari
 
     // Positions changed, so refresh the velocity-dependent diagnostic fields as well.
     update_rates(particles);
+}
+
+void SphOperators::refresh_boundary_velocities(const BoundarySamples &boundaries) {
+    boundary_velocities_ = boundaries.velocity;
+    has_boundary_motion_ = std::any_of(boundary_velocities_.begin(), boundary_velocities_.end(),
+        [](const Vec2 &v) { return v.x() != 0.0 || v.y() != 0.0; });
 }
 
 /**
