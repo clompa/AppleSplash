@@ -11,3 +11,4 @@ __pycache__/
 
 # Personal presentation workspace: sources, generated decks and application profiles.
 /artifacts/29nov_progress_presentation/
+/artifacts/profiling/
