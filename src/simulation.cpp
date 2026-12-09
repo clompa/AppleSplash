@@ -96,17 +96,24 @@ void Simulation::step() {
     }
 
     // BK15 Algorithm 1, lines 8-12: non-pressure acceleration, CFL, prediction.
-    // Gravity is the only force for now; viscosity can contribute at this stage.
+    // Non-pressure terms: gravity, then XSPH viscosity (off when xsph_epsilon is 0).
     const Vec2 acceleration = config_.gravity;
     stats_.dt = choose_timestep(config_, particles_, time_, previous_dt_, step_count_,
                                 boundaries_.bodies());
     predict_velocity(acceleration, stats_.dt);
+    // XSPH smooths velocity differences only, so its order relative to uniform gravity
+    // does not matter. Neighbours and density ratios come from the last rebuild at these
+    // same positions. With epsilon * sum_j w_ij <= 1 each new velocity is a weighted
+    // average of old ones, so max |v| cannot grow and the CFL dt chosen above stays valid. It runs before the pressure solves, which then correct the
+    // smoothed velocities, and it is fluid-only, so no body reaction is needed.
+    operators_.apply_xsph(particles_, config_.xsph_epsilon);
 
-    // Predict boundary velocities under gravity without changing Bullet. Rebuild the velocity
-    // snapshot used by continuity; keep body positions frozen through both fluid
-    // projections. This preserves warm histories: it is not an arbitrary reset.
+    // Prediction changes boundary velocities, not positions or Akinci weights.
+    // Reuse geometry from initialization/the preceding step's final rebuild.
+    // Density projection updates rates from these velocities before its residual.
+    // This preserves warm histories: it is not an arbitrary state reset.
     if (boundaries_.predict_dynamics(acceleration, stats_.dt))
-        prepare_geometry();
+        operators_.refresh_boundary_velocities(boundaries_.samples());
 
     // Lines 13-15: Algorithm 3 and position integration, using cached geometry.
     stats_.density = project_density(stats_.dt);

@@ -134,9 +134,10 @@ Config Config::parse(const Json &input) {
     // Material scale and constant body acceleration.
     if (input.contains("fluid")) {
         const auto &section = input.at("fluid");
-        keys(section, {"rest_density", "slice_depth", "gravity"});
+        keys(section, {"rest_density", "slice_depth", "gravity", "xsph_epsilon"});
         config.rest_density = section.value("rest_density", config.rest_density);
         config.slice_depth = section.value("slice_depth", config.slice_depth);
+        config.xsph_epsilon = section.value("xsph_epsilon", config.xsph_epsilon);
         if (section.contains("gravity"))
             config.gravity = vector(section.at("gravity"));
     }
@@ -292,6 +293,8 @@ void Config::validate() const {
     require(tank.contains(block.min) && tank.contains(block.max),
             "Initial fluid block must be inside tank");
     require(initial_velocity.allFinite() && gravity.allFinite(), "Non-finite velocity or gravity");
+    // Fraction of the way toward the neighbour average; above 1 it overshoots. NaN fails too.
+    require(xsph_epsilon >= 0.0 && xsph_epsilon <= 1.0, "XSPH epsilon must be in [0, 1]");
 
     // Sampling and kernel scales must produce a practical, nonempty lattice.
     require(positive(spacing) && positive(rest_density) && positive(slice_depth) &&
@@ -426,7 +429,8 @@ Json Config::json() const {
         {"fluid",
          {{"rest_density", rest_density},
           {"slice_depth", slice_depth},
-          {"gravity", array(gravity)}}},
+          {"gravity", array(gravity)},
+          {"xsph_epsilon", xsph_epsilon}}},
         {"sampling", {{"particle_spacing", spacing}, {"expected_particle_count", particle_count()}}},
         {"kernel", {{"type", "cubic_spline_2d"}, {"support_radius", support_radius}}},
         {"boundaries", {{"sample_spacing", boundary_spacing},

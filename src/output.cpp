@@ -1,4 +1,5 @@
 #include "output.h"
+#include "parallel.h"
 #include <limits>
 #include "rigid_geometry.h"
 #include <algorithm>
@@ -434,11 +435,21 @@ Recorder::Recorder(const std::filesystem::path &directory, const Simulation &sim
                      {"smoothing_length", sim.config().support_radius / 2.0},
                      {"units", "SI, 2D slice with configured depth; density is volumetric"},
                      {"viscosity", 0.0},
+                     {"xsph_epsilon", sim.config().xsph_epsilon},
                      {"boundary_model", std::any_of(sim.config().objects.begin(), sim.config().objects.end(),
                          [](const ObjectConfig &o) { return o.motion == BodyMotion::Kinematic; }) ?
                          "akinci2012_prescribed" : "akinci2012_static"},
                      {"boundary_target_spacing", sim.config().boundary_spacing},
                      {"boundary_inward_offset", sim.config().boundary_offset()}};
+    // Runtime limit rather than a claim that every phase uses this many workers.
+    metadata["parallel"] = {{"thread_limit", parallel_thread_limit()},
+                             {"particle_threshold", parallel_particle_threshold}};
+#ifdef _OPENMP
+    metadata["parallel"]["backend"] = "OpenMP";
+    metadata["parallel"]["openmp_version"] = _OPENMP;
+#else
+    metadata["parallel"]["backend"] = "serial";
+#endif
     // This clearance only describes initialization; it is not a runtime collider.
     if (!sim.config().objects.empty())
         metadata["initial_object_center_clearance"] = 0.5 * sim.config().spacing;
