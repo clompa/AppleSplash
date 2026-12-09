@@ -11,7 +11,7 @@ Vec2 rotate(const Vec2 &local, double angle) {
     return {c * local.x() - s * local.y(), s * local.x() + c * local.y()};
 }
 
-Positions rectangle_corners(const Vec2 &size) {
+Positions2 rectangle_corners(const Vec2 &size) {
     const Vec2 h = 0.5 * size;
     return {{-h.x(), -h.y()}, {h.x(), -h.y()}, {h.x(), h.y()}, {-h.x(), h.y()}};
 }
@@ -55,8 +55,8 @@ bool object_penetrates_segment(const ObjectConfig &object, const Vec2 &a, const 
     return enter < leave;
 }
 
-Positions body_outline(const RigidBody2D &body) {
-    Positions local;
+Positions2 body_outline(const RigidBody2D &body) {
+    Positions2 local;
     if (body.shape == BodyShape::Rectangle) {
         local = rectangle_corners(body.size);
     } else {

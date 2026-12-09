@@ -148,7 +148,7 @@ struct BulletRigidWorld::Impl {
     }
 
     /** Three finite boxes extend OUT of the tank, preserving its inner faces. */
-    void add_tank(const Box &tank) {
+    void add_tank(const Box2 &tank) {
         const Vec2 size = tank.max-tank.min;
         const double t = thickness;
         RigidBody2D wall;

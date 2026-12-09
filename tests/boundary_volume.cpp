@@ -18,7 +18,7 @@ void near(double actual, double expected, const char *message) {
 
 void formula_and_scaling_test() {
     const CubicSpline2D kernel(0.04);
-    const Positions irregular = {{0, 0}, {0.007, 0.001}, {0.019, 0.004}, {0.1, 0.1}};
+    const Positions2 irregular = {{0, 0}, {0.007, 0.001}, {0.019, 0.004}, {0.1, 0.1}};
     const auto volume = compute_boundary_volumes(irregular, kernel);
 
     // Independent all-pairs reference checks the grid cutoff, irregular sampling,
@@ -35,7 +35,7 @@ void formula_and_scaling_test() {
 
     // Rigid translation preserves the weights; a uniform geometric scaling by
     // three multiplies a 2D effective volume by nine, not twenty-seven.
-    Positions translated, scaled;
+    Positions2 translated, scaled;
     for (const auto &x : irregular) {
         translated.push_back(x + Vec2(0.2, -0.3));
         scaled.push_back(3.0 * x);
@@ -48,13 +48,13 @@ void formula_and_scaling_test() {
     }
 }
 
-Positions line(double spacing) {
-    Positions points;
+Positions2 line(double spacing) {
+    Positions2 points;
     for (int k = -static_cast<int>(0.3 / spacing); k <= static_cast<int>(0.3 / spacing); ++k)
         points.emplace_back(k * spacing, -0.005);
     return points;
 }
-double support(const Positions &points, const std::vector<double> &volume,
+double support(const Positions2 &points, const std::vector<double> &volume,
                const Vec2 &probe, const CubicSpline2D &kernel) {
     double sum = 0.0;
     for (std::size_t k = 0; k < points.size(); ++k)

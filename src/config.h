@@ -19,7 +19,7 @@ using Json = nlohmann::json;
 struct Config {
 
     // Scene geometry and material properties.
-    Box tank, block{{0.0, 0.0}, {0.5, 0.6}};
+    Box2 tank{{0.0, 0.0}, {2.0, 1.0}}, block{{0.0, 0.0}, {0.5, 0.6}};
     Vec2 initial_velocity{0.0, 0.0}, gravity{0.0, -9.81};
     std::vector<ObjectConfig> objects; // One optional circle or rectangle, for now.
     RigidContactSettings rigid_contact; // Object-tank only; no fluid-object fallback.

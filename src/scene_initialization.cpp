@@ -32,8 +32,8 @@ void visit_initial_fluid(const Config &config, Visitor visitor) {
 }
 } // namespace
 
-Positions sample_initial_fluid(const Config &config) {
-    Positions positions;
+Positions2 sample_initial_fluid(const Config &config) {
+    Positions2 positions;
     visit_initial_fluid(config, [&](const Vec2 &position) { positions.push_back(position); });
     return positions;
 }

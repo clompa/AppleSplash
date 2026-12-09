@@ -13,7 +13,7 @@ void require(bool condition, const char *message) {
     if (!condition)
         throw std::runtime_error(message);
 }
-Eigen::VectorXd flatten(const Positions &vectors) {
+Eigen::VectorXd flatten(const Positions2 &vectors) {
     Eigen::VectorXd result(2 * vectors.size());
     for (std::size_t i = 0; i < vectors.size(); ++i)
         result.segment<2>(2*i) = vectors[i];
@@ -28,7 +28,7 @@ void audit(bool corner, double boundary_spacing, double depth, bool with_circle 
     c.slice_depth = depth;
     c.support_radius = 0.1;
     c.tank = {{0, 0}, {1, 1}};
-    c.block = corner ? Box{{0, 0}, {0.15, 0.15}} : Box{{0.4, 0}, {0.55, 0.15}};
+    c.block = corner ? Box2{{0, 0}, {0.15, 0.15}} : Box2{{0.4, 0}, {0.55, 0.15}};
     // A curved boundary exercises the same operators with different geometry.
     // Keep the patch small enough to form a dense, all-pairs finite-difference J.
     if (with_circle) {
@@ -55,7 +55,7 @@ void audit(bool corner, double boundary_spacing, double depth, bool with_circle 
     // This all-pairs density calculation does not use the production neighbor
     // lists or gradient cache. Boundary positions AND V_b stay fixed when fluid
     // coordinates are perturbed: they are not independent velocity unknowns.
-    auto density = [&](const Positions &points) {
+    auto density = [&](const Positions2 &points) {
         Eigen::VectorXd s(n);
         for (Eigen::Index i = 0; i < n; ++i) {
             s[i] = 0.0;

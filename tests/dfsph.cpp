@@ -31,7 +31,7 @@ Config scene() {
 /** Independent literal Eq. 6/8 and Algorithms 2/3 using per-depth masses.
  * No production density/rate/factor/correction helper constructs the expectation.
  */
-Positions paper_iteration(const Config &c, const Particles &p, double dt, bool density,
+Positions2 paper_iteration(const Config &c, const Particles &p, double dt, bool density,
                           std::vector<double> *stiffness = nullptr,
                           const BoundarySamples *boundary = nullptr) {
     const std::size_t n = p.position.size();
@@ -67,7 +67,7 @@ Positions paper_iteration(const Config &c, const Particles &p, double dt, bool d
     }
     if (stiffness)
         *stiffness = kappa;
-    Positions expected = p.velocity;
+    Positions2 expected = p.velocity;
     for (std::size_t i = 0; i < n; ++i)
         for (std::size_t j = 0; j < n; ++j)
             expected[i] -= dt * mass * (kappa[i] / rho[i] + kappa[j] / rho[j]) *
@@ -125,8 +125,8 @@ void static_boundary_paper_test() {
             for (double depth : {0.7, 2.3}) {
                 auto c = scene();
                 c.tank = {{0, 0}, {1, 1}};
-                c.block = corner ? Box{{0, 0}, {0.15, 0.15}} :
-                                   Box{{0.4, 0}, {0.55, 0.15}};
+                c.block = corner ? Box2{{0, 0}, {0.15, 0.15}} :
+                                   Box2{{0.4, 0}, {0.55, 0.15}};
                 c.boundary_spacing = spacing;
                 // Deliberately over-supported fixture so BOTH cold projections
                 // have a nonzero correction. This is not a production placement.

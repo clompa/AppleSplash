@@ -34,7 +34,7 @@ struct Patch {
     SceneBoundaries walls;
     Particles particles;
     SphOperators operators;
-    explicit Patch(const Config &c, Positions positions = {})
+    explicit Patch(const Config &c, Positions2 positions = {})
         : config(c), walls(config), operators(config, walls.samples()) {
         particles.position = positions.empty() ? sample_initial_fluid(config) : positions;
         particles.velocity.assign(particles.position.size(), Vec2::Zero());
@@ -58,9 +58,9 @@ Vec2 momentum(const Particles &p) {
 
 /** Literal all-pairs formula, independent of the production neighbour lists:
  * v_i + eps * sum_j A W_ij / ((s_i + s_j)/2) * (v_j - v_i). */
-Positions reference_xsph(const Config &c, const Particles &p, double epsilon) {
+Positions2 reference_xsph(const Config &c, const Particles &p, double epsilon) {
     const CubicSpline2D kernel(c.support_radius);
-    Positions result = p.velocity;
+    Positions2 result = p.velocity;
     for (std::size_t i = 0; i < p.position.size(); ++i)
         for (std::size_t j = 0; j < p.position.size(); ++j) {
             const double w = c.area() * kernel.value((p.position[i] - p.position[j]).norm()) /

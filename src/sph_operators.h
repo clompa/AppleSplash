@@ -59,14 +59,14 @@ class SphOperators {
     };
     double area_, rest_density_, mass_;
     CubicSpline2D kernel_;
-    NeighborGrid fluid_grid_, boundary_grid_;
+    NeighborGrid<2> fluid_grid_, boundary_grid_;
     std::vector<std::vector<std::size_t>> fluid_neighbors_, boundary_neighbors_;
     std::vector<std::vector<Gradient>> fluid_gradients_, boundary_gradients_;
-    Positions boundary_velocities_; // Snapshot matching the frozen gradient cache.
-    Positions boundary_positions_;
+    Positions2 boundary_velocities_; // Snapshot matching the frozen gradient cache.
+    Positions2 boundary_positions_;
     std::vector<std::size_t> boundary_owners_;
     bool has_boundary_motion_ = false;
-    Positions gradient_sum_;
+    Positions2 gradient_sum_;
     std::vector<double> inverse_diagonal_;
 };
 } // namespace apple

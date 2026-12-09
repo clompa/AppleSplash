@@ -26,39 +26,61 @@ Config small() {
     c.duration = 0.1;
     return c;
 }
-void kernel_test() {
-    CubicSpline2D k(0.12);
+/** Two test points inside the support, in D dimensions (the 2D ones are unchanged). */
+template <int D> std::vector<Vec<D>> kernel_test_points() {
+    if constexpr (D == 2)
+        return {Vec2(0.01, 0.02), Vec2(0.07, -0.04)};
+    else
+        return {Vec3(0.01, 0.02, -0.03), Vec3(0.07, -0.04, 0.02)};
+}
+
+template <int D> void kernel_test() {
+    const std::string name = std::to_string(D) + "D kernel: ";
+    CubicSpline<D> k(0.12);
+    // Radial integral of W over the whole space: shell measure 2*pi*r dr (2D), 4*pi*r² dr (3D).
     double integral = 0.0;
     const int bins = 10000;
     const double dr = k.radius() / bins;
+    const double pi = std::acos(-1.0);
     for (int i = 0; i < bins; ++i) {
         const double r = (i + 0.5) * dr;
-        integral += 2 * std::acos(-1.0) * r * k.value(r) * dr;
+        const double shell = D == 2 ? 2 * pi * r : 4 * pi * r * r;
+        integral += shell * k.value(r) * dr;
     }
-    near(integral, 1.0, 1e-7, "2D kernel integrates to one");
-    near(k.value(k.radius()), 0.0, 0.0, "compact support");
-    near(k.gradient(Vec2::Zero()).norm(), 0.0, 0.0, "finite self gradient");
-    for (const Vec2 x : {Vec2(0.01, 0.02), Vec2(0.07, -0.04)}) {
-        Vec2 numerical;
-        for (int axis = 0; axis < 2; ++axis) {
-            Vec2 d = Vec2::Zero();
+    near(integral, 1.0, 1e-7, name + "integrates to one");
+    near(k.value(k.radius()), 0.0, 0.0, name + "compact support");
+    near(k.gradient(Vec<D>::Zero()).norm(), 0.0, 0.0, name + "finite self gradient");
+    for (const Vec<D> &x : kernel_test_points<D>()) {
+        Vec<D> numerical;
+        for (int axis = 0; axis < D; ++axis) {
+            Vec<D> d = Vec<D>::Zero();
             d[axis] = 1e-7;
             numerical[axis] = (k.value((x + d).norm()) - k.value((x - d).norm())) / (2e-7);
         }
-        near((numerical - k.gradient(x)).norm(), 0.0, 1e-5, "kernel gradient finite difference");
-        near((k.gradient(x) + k.gradient(-x)).norm(), 0.0, 1e-12, "gradient antisymmetry");
+        near((numerical - k.gradient(x)).norm(), 0.0, 1e-5, name + "gradient finite difference");
+        near((k.gradient(x) + k.gradient(-x)).norm(), 0.0, 1e-12, name + "gradient antisymmetry");
     }
 }
-void neighbors_test() {
+
+template <int D> void neighbors_test() {
+    const std::string name = std::to_string(D) + "D grid: ";
     std::mt19937 random(42);
     std::uniform_real_distribution<double> uniform(-0.5, 0.5);
-    Positions x;
-    for (int i = 0; i < 150; ++i)
-        x.emplace_back(uniform(random), uniform(random));
-    x.push_back({0.0, 0.0});
-    x.push_back({0.1, 0.0});
-    NeighborGrid grid(0.1);
+    // Enough random points for every query to find several neighbours.
+    const int count = D == 2 ? 150 : 1500;
+    Positions<D> x;
+    for (int i = 0; i < count; ++i) {
+        Vec<D> p;
+        for (int axis = 0; axis < D; ++axis)
+            p[axis] = uniform(random);
+        x.push_back(p);
+    }
+    // A pair at exactly the cutoff distance: strict "< radius" must exclude it.
+    x.push_back(Vec<D>::Zero());
+    x.push_back(0.1 * Vec<D>::Unit(0));
+    NeighborGrid<D> grid(0.1);
     grid.build(x);
+    std::size_t pairs = 0;
     for (const auto &p : x) {
         auto actual = grid.query(p, x);
         std::sort(actual.begin(), actual.end());
@@ -66,8 +88,10 @@ void neighbors_test() {
         for (std::size_t j = 0; j < x.size(); ++j)
             if ((p - x[j]).squaredNorm() < 0.1 * 0.1)
                 expected.push_back(j);
-        check(actual == expected, "grid matches brute force including negative cells");
+        check(actual == expected, name + "matches brute force including negative cells");
+        pairs += actual.size();
     }
+    check(pairs > 2 * x.size(), name + "test points actually have neighbours");
 }
 void config_test() {
     Config c = small();
@@ -142,7 +166,7 @@ void freefall_test() {
     c.duration = 0.01;
     c.initial_velocity = {0.2, 0.1};
     Simulation sim(c);
-    const Positions initial = sim.particles().position;
+    const Positions2 initial = sim.particles().position;
     while (!sim.finished())
         sim.step();
     const double t = sim.time(), dt = c.initial_dt;
@@ -290,8 +314,10 @@ void adaptive_test() {
 } // namespace
 int main() {
     try {
-        kernel_test();
-        neighbors_test();
+        kernel_test<2>();
+        kernel_test<3>();
+        neighbors_test<2>();
+        neighbors_test<3>();
         config_test();
         boundary_ownership_test();
         freefall_test();

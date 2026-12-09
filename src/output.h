@@ -23,7 +23,7 @@ void print_run_summary(std::ostream &out, const Json &summary);
  * @brief Viewer snapshot with positions, velocities, and per-particle display fields.
  */
 struct Frame {
-    Positions position, velocity;
+    Positions2 position, velocity;
     std::vector<double> density_error, divergence, speed, neighbors;
     double time = 0.0;
     std::vector<RigidBody2D> bodies; // Optional for historical fluid-only recordings.

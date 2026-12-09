@@ -9,6 +9,6 @@ namespace apple {
  * All supplied boundary samples participate, including nearby other bodies;
  * fluid samples must never be included. Recompute if relative geometry changes.
  */
-std::vector<double> compute_boundary_volumes(const Positions &positions,
+std::vector<double> compute_boundary_volumes(const Positions2 &positions,
                                             const CubicSpline2D &kernel);
 } // namespace apple

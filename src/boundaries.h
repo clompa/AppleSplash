@@ -15,9 +15,9 @@ class BulletRigidWorld;
  * Akinci effective volumes describe boundary support, independently of body mass.
  */
 struct BoundarySamples {
-    Positions local_position;       // Relative to the owning body's origin [m].
-    Positions position;             // World positions read by SPH and the viewer [m].
-    Positions velocity;             // V + omega cross world lever arm [m/s].
+    Positions2 local_position;       // Relative to the owning body's origin [m].
+    Positions2 position;             // World positions read by SPH and the viewer [m].
+    Positions2 velocity;             // V + omega cross world lever arm [m/s].
     // Akinci V_b: effective area [m²] with our 2D kernel; volume [m³] in future 3D.
     std::vector<double> volume;
     std::vector<std::size_t> body_id; // Index into the owning body array.
@@ -49,7 +49,7 @@ class SceneBoundaries {
     double support_radius_;
     std::unique_ptr<BulletRigidWorld> rigid_world_; // Physical rigid state lives in Bullet.
     void normalize_samples();
-    void append_body(const RigidBody2D &body, const Positions &local_positions);
+    void append_body(const RigidBody2D &body, const Positions2 &local_positions);
     void synchronize_samples();
 };
 
@@ -69,7 +69,7 @@ class TankBoundaries {
                         StepStats &stats) const;
 
   private:
-    Box tank_;
+    Box2 tank_;
     double spacing_, mass_;
     std::vector<std::array<int, 3>> wall_side_;
 };

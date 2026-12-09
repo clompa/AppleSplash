@@ -86,7 +86,7 @@ void geometry_test(double sample_spacing, double offset_ratio) {
     const double width = 1.03, height = 0.77, o = c.boundary_offset();
     const double target = c.boundary_spacing;
     int left_corner = 0, right_corner = 0, left_rim = 0, right_rim = 0;
-    Positions bottom, left, right;
+    Positions2 bottom, left, right;
     for (std::size_t i = 0; i < p.size(); ++i) {
         const auto &x = p[i];
         const bool on_bottom = std::abs(x.y() + o) < 1e-12;

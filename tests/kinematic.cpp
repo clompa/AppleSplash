@@ -133,7 +133,7 @@ void kinematics_and_normalization() {
     check(tank_changed, "nearby object updates tank weights too");
 }
 
-std::vector<double> reference_density(const Config &c, const Positions &fluid, const BoundarySamples &boundary) {
+std::vector<double> reference_density(const Config &c, const Positions2 &fluid, const BoundarySamples &boundary) {
     CubicSpline2D kernel(c.support_radius);
     std::vector<double> result(fluid.size(), 0.0);
     // All-pairs reference: no production neighbor lists, no cached gradients.

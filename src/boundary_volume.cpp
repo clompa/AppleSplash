@@ -4,14 +4,14 @@
 #include <stdexcept>
 
 namespace apple {
-std::vector<double> compute_boundary_volumes(const Positions &positions,
+std::vector<double> compute_boundary_volumes(const Positions2 &positions,
                                             const CubicSpline2D &kernel) {
     if (!std::isfinite(kernel.radius()) || kernel.radius() <= 0.0)
         throw std::invalid_argument("Boundary normalization requires positive kernel support");
 
     // Build a boundary-only search. Its cutoff matches the density kernel exactly;
     // a uniform grid avoids checking every pair on a densely sampled wall.
-    NeighborGrid grid(kernel.radius());
+    NeighborGrid<2> grid(kernel.radius());
     grid.build(positions);
     std::vector<double> volume(positions.size());
 

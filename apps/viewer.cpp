@@ -59,7 +59,7 @@ void geometry(const apple::Simulation &sim, const apple::Frame &frame, bool show
         // Reconstruct each cloud from local samples and the CURRENT recorded/live
         // pose. Update existing structures so visibility toggles survive playback.
         for (std::size_t id = 0; id < bodies.size(); ++id) {
-            apple::Positions samples;
+            apple::Positions2 samples;
             for (std::size_t b = 0; b < sim.boundaries().local_position.size(); ++b)
                 if (sim.boundaries().body_id[b] == id)
                     samples.push_back(bodies[id].position +
@@ -77,7 +77,7 @@ void geometry(const apple::Simulation &sim, const apple::Frame &frame, bool show
     }
 
     // The physical tank is separate from its pressure samples and remains open.
-    apple::Positions points = {
+    apple::Positions2 points = {
         {c.tank.min.x(), c.tank.max.y()}, c.tank.min, {c.tank.max.x(), c.tank.min.y()}, c.tank.max};
     std::vector<std::array<std::size_t, 2>> edges = {{0, 1}, {1, 2}, {2, 3}};
     if (!polyscope::hasCurveNetwork("tank"))
@@ -107,7 +107,7 @@ void geometry(const apple::Simulation &sim, const apple::Frame &frame, bool show
     if (frame.contacts.empty()) {
         polyscope::removePointCloud(contact_name, false);
     } else {
-        apple::Positions points, impulses;
+        apple::Positions2 points, impulses;
         for (const auto &event : frame.contacts) {
             points.push_back(event.point);
             impulses.push_back(event.impulse);

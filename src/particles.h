@@ -7,7 +7,7 @@ namespace apple {
  * Density is stored as rho/rho0; density_rate is (D rho/Dt)/rho0 [1/s].
  */
 struct Particles {
-    Positions position, velocity;
+    Positions2 position, velocity;
     std::vector<double> density_ratio, density_rate, divergence;
     // Array index is a stable particle ID; particles are never sorted or deleted.
 };

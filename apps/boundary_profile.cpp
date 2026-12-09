@@ -9,7 +9,7 @@
 using namespace apple;
 namespace {
 /** Density support at one probe. This is measurement only: no velocity correction. */
-double contribution(const Positions &points, const std::vector<double> &weights,
+double contribution(const Positions2 &points, const std::vector<double> &weights,
                     const Vec2 &probe, const CubicSpline2D &kernel) {
     double sum = 0.0;
     for (std::size_t k = 0; k < points.size(); ++k)
@@ -68,7 +68,7 @@ class StraightWall {
 
   private:
     CubicSpline2D kernel;
-    Positions fluid, wall;
+    Positions2 fluid, wall;
     std::vector<double> area, volume;
 };
 

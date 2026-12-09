@@ -48,7 +48,7 @@ SceneBoundaries::SceneBoundaries(const Config &config)
                                               CubicSpline2D(config.support_radius));
 }
 
-void SceneBoundaries::append_body(const RigidBody2D &body, const Positions &local_positions) {
+void SceneBoundaries::append_body(const RigidBody2D &body, const Positions2 &local_positions) {
     const std::size_t id = bodies_.size();
     bodies_.push_back(body);
 

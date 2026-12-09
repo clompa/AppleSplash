@@ -38,7 +38,7 @@ Vec2 vector(const Json &j) {
 /**
  * @brief Parse required lower and upper bounds for one scene rectangle.
  */
-Box box(const Json &j) {
+Box2 box(const Json &j) {
     keys(j, {"min", "max"});
     return {vector(j.at("min")), vector(j.at("max"))};
 }

@@ -126,7 +126,7 @@ void SphOperators::apply_xsph(Particles &particles, double epsilon) const {
     // Pass 1: compute every change from the SAME old velocities (Jacobi snapshot).
     // Updating in place would make the result depend on particle order and break
     // the pairwise cancellation that conserves momentum.
-    Positions smoothing(velocities.size(), Vec2::Zero());
+    Positions2 smoothing(velocities.size(), Vec2::Zero());
     for_each_particle(velocities.size(), [&](std::size_t i) {
         for (auto j : fluid_neighbors_[i]) {
             if (i == j)

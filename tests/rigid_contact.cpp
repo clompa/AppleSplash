@@ -14,7 +14,7 @@ void check(bool value, const char *message) {
 void near(double a, double b, const char *message) {
     check(std::abs(a-b) < 2e-8*std::max(1.0, std::abs(b)), message);
 }
-const Box tank{{0, 0}, {1, 1}};
+const Box2 tank{{0, 0}, {1, 1}};
 
 /** A dry Bullet fixture isolates engine mechanics from all SPH operators. */
 Config dry_config() {
