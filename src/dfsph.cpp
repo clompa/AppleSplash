@@ -24,13 +24,15 @@ void summarize(const std::vector<double> &residual, ProjectionStats &stats) {
     }
     stats.final_mean = residual.empty() ? 0.0 : sum / residual.size();
 }
-void density_residual(const Particles &p, double dt, std::vector<double> &residual,
+template <int D>
+void density_residual(const Particles<D> &p, double dt, std::vector<double> &residual,
                       ProjectionStats &stats) {
     for (std::size_t i = 0; i < residual.size(); ++i)
         residual[i] = p.density_ratio[i] + dt * p.density_rate[i] - 1.0;
     summarize(residual, stats);
 }
-void divergence_residual(const Particles &p, double dt, std::vector<double> &residual,
+template <int D>
+void divergence_residual(const Particles<D> &p, double dt, std::vector<double> &residual,
                          ProjectionStats &stats) {
     for (std::size_t i = 0; i < residual.size(); ++i)
         residual[i] = dt * p.density_rate[i];
@@ -41,7 +43,8 @@ void divergence_residual(const Particles &p, double dt, std::vector<double> &res
  * scale=dt for H_density=dt²*kappa, scale=1 for H_div=dt*kappa_v.
  * s_i=rho_i/rho0 is positive because the density sum includes the particle itself.
  */
-void warm_coefficients(const Particles &p, const SphOperators &geometry,
+template <int D>
+void warm_coefficients(const Particles<D> &p, const SphOperators<D> &geometry,
                        const std::vector<double> &residual, const std::vector<double> &history,
                        double dt, double scale, double relaxation, bool enabled,
                        std::vector<double> &coefficients) {
@@ -57,7 +60,8 @@ void warm_coefficients(const Particles &p, const SphOperators &geometry,
         coefficients[i] = std::min(guess, local_update);
     });
 }
-void store_history(const Particles &p, const std::vector<double> &accumulated, double scale,
+template <int D>
+void store_history(const Particles<D> &p, const std::vector<double> &accumulated, double scale,
                    std::vector<double> &history) {
     history.resize(accumulated.size());
     for_each_particle(history.size(), [&](std::size_t i) {
@@ -65,12 +69,13 @@ void store_history(const Particles &p, const std::vector<double> &accumulated, d
     });
 }
 
-// Eq. 8 and Algorithms 2/3 in area-normalized form: alpha=rho_i/(rho0² D_i)
+// Eq. 8 and Algorithms 2/3 in rest-volume-normalized form: alpha=rho_i/(rho0² D_i)
 // and c_i=dt*rho0*delta_kappa_i/rho_i. Density kappa has dt^-2, whereas
 // divergence kappa_v has dt^-1. With r_density=s+dt*d-1 and r_div=dt*d,
 // both stages therefore use delta_c=relaxation*r/(dt*D). Boundary terms are
 // already in D and the velocity operator; no independent wall pressure is added.
-void pressure_coefficients(const SphOperators &geometry, const std::vector<double> &residual,
+template <int D>
+void pressure_coefficients(const SphOperators<D> &geometry, const std::vector<double> &residual,
                            double dt, double relaxation, std::vector<double> &coefficients,
                            std::vector<double> &accumulated) {
     for_each_particle(coefficients.size(), [&](std::size_t i) {
@@ -95,7 +100,8 @@ double pressure_residual(const std::vector<double> &residual,
     return residual.empty() ? 0.0 : sum / residual.size();
 }
 
-void finish_stats(ProjectionStats &stats, const Particles &p, double mass, double initial_energy,
+template <int D>
+void finish_stats(ProjectionStats &stats, const Particles<D> &p, double mass, double initial_energy,
                   double initial_contact, const StepStats &step, double tolerance) {
     stats.converged = stats.final_pressure_mean <= tolerance;
     stats.kinetic_change = kinetic_energy(p, mass) - initial_energy;
@@ -103,14 +109,15 @@ void finish_stats(ProjectionStats &stats, const Particles &p, double mass, doubl
 }
 } // namespace
 
-void DfsphSolver::reset_history() {
+template <int D> void DfsphSolver<D>::reset_history() {
     density_history_.clear();
     divergence_history_.clear();
 }
 
-ProjectionStats DfsphSolver::solve_density(Particles &p, const SphOperators &geometry,
-                                           TankBoundaries &walls, double dt, double mass,
-                                           StepStats &step, PressureReactions *reactions) {
+template <int D>
+ProjectionStats DfsphSolver<D>::solve_density(Particles<D> &p, const SphOperators<D> &geometry,
+                                              TankBoundaries &walls, double dt, double mass,
+                                              StepStats &step, PressureReactions *reactions) {
     require_timestep(dt);
     ProjectionStats stats;
     const double initial_energy = kinetic_energy(p, mass);
@@ -154,9 +161,10 @@ ProjectionStats DfsphSolver::solve_density(Particles &p, const SphOperators &geo
     return stats;
 }
 
-ProjectionStats DfsphSolver::solve_divergence(Particles &p, const SphOperators &geometry,
-                                              TankBoundaries &walls, double dt, double mass,
-                                              StepStats &step, PressureReactions *reactions) {
+template <int D>
+ProjectionStats DfsphSolver<D>::solve_divergence(Particles<D> &p, const SphOperators<D> &geometry,
+                                                 TankBoundaries &walls, double dt, double mass,
+                                                 StepStats &step, PressureReactions *reactions) {
     require_timestep(dt);
     ProjectionStats stats;
     const double initial_energy = kinetic_energy(p, mass);
@@ -197,4 +205,9 @@ ProjectionStats DfsphSolver::solve_divergence(Particles &p, const SphOperators &
                  settings_.divergence_tolerance);
     return stats;
 }
+
+// Explicit instantiation. Only D = 2 for now: TankBoundaries, StepStats and
+// PressureReactions are still 2D types, so DfsphSolver<3> would not compile yet.
+// The helper templates above are compiled automatically where DfsphSolver<2> calls them.
+template class DfsphSolver<2>;
 } // namespace apple

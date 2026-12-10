@@ -153,7 +153,7 @@ void relative_rate_and_grid() {
     SceneBoundaries moving(c);
     moving.set_time(0.5); // Cross search cells, rather than testing only the initial grid.
     const auto boundary = moving.samples();
-    SphOperators operators(c, sim.boundaries());
+    SphOperators<2> operators(c, sim.boundaries());
     for (std::size_t i = 0; i < p.velocity.size(); ++i)
         p.velocity[i] = {0.1*std::sin(i), 0.1*std::cos(i)};
     operators.rebuild(p, boundary);

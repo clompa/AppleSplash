@@ -32,8 +32,8 @@ Config scene() {
 struct Patch {
     Config config;
     SceneBoundaries walls;
-    Particles particles;
-    SphOperators operators;
+    Particles<2> particles;
+    SphOperators<2> operators;
     explicit Patch(const Config &c, Positions2 positions = {})
         : config(c), walls(config), operators(config, walls.samples()) {
         particles.position = positions.empty() ? sample_initial_fluid(config) : positions;
@@ -42,14 +42,14 @@ struct Patch {
     }
 };
 
-void randomize(Particles &p, unsigned seed) {
+void randomize(Particles<2> &p, unsigned seed) {
     std::mt19937 generator(seed);
     std::uniform_real_distribution<double> uniform(-1.0, 1.0);
     for (auto &v : p.velocity)
         v = {uniform(generator), uniform(generator)};
 }
 
-Vec2 momentum(const Particles &p) {
+Vec2 momentum(const Particles<2> &p) {
     Vec2 sum = Vec2::Zero();
     for (const auto &v : p.velocity)
         sum += v;
@@ -58,7 +58,7 @@ Vec2 momentum(const Particles &p) {
 
 /** Literal all-pairs formula, independent of the production neighbour lists:
  * v_i + eps * sum_j A W_ij / ((s_i + s_j)/2) * (v_j - v_i). */
-Positions2 reference_xsph(const Config &c, const Particles &p, double epsilon) {
+Positions2 reference_xsph(const Config &c, const Particles<2> &p, double epsilon) {
     const CubicSpline2D kernel(c.support_radius);
     Positions2 result = p.velocity;
     for (std::size_t i = 0; i < p.position.size(); ++i)
@@ -71,7 +71,7 @@ Positions2 reference_xsph(const Config &c, const Particles &p, double epsilon) {
 }
 
 /** Largest weight sum max_i sum_{j != i} w_ij; the energy bound needs eps * this <= 1. */
-double max_weight_sum(const Config &c, const Particles &p) {
+double max_weight_sum(const Config &c, const Particles<2> &p) {
     const CubicSpline2D kernel(c.support_radius);
     double maximum = 0.0;
     for (std::size_t i = 0; i < p.position.size(); ++i) {
@@ -110,7 +110,7 @@ void matches_reference_conserves_momentum_and_dissipates() {
 
     for (double epsilon : {0.01, 0.1, 1.0}) {
         randomize(patch.particles, 2);
-        const Particles before = patch.particles;
+        const Particles<2> before = patch.particles;
         const auto expected = reference_xsph(patch.config, before, epsilon);
         patch.operators.apply_xsph(patch.particles, epsilon);
 
@@ -160,10 +160,10 @@ void parallel_matches_serial_above_cutoff() {
     check(patch.particles.velocity.size() > parallel_particle_threshold,
           "fixture must exercise the OpenMP path");
     randomize(patch.particles, 42);
-    const Particles before = patch.particles;
+    const Particles<2> before = patch.particles;
     const double epsilon = 0.1;
     const auto expected = reference_xsph(c, before, epsilon);
-    Particles serial = before, parallel = before, disabled = before;
+    Particles<2> serial = before, parallel = before, disabled = before;
 #ifdef _OPENMP
     const int previous_threads = omp_get_max_threads();
     const int previous_dynamic = omp_get_dynamic();

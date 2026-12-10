@@ -66,14 +66,14 @@ class Simulation {
      * @brief Access state for controlled tests; call refresh_geometry() after arbitrary state
      * edits.
      */
-    Particles &particles() {
+    Particles<2> &particles() {
         return particles_;
     }
 
     /**
      * @brief Read particle state and derived fields.
      */
-    const Particles &particles() const {
+    const Particles<2> &particles() const {
         return particles_;
     }
 
@@ -133,14 +133,14 @@ class Simulation {
 
   private:
     Config config_;
-    Particles particles_;
+    Particles<2> particles_;
     SceneBoundaries boundaries_;
     TankBoundaries walls_;
-    SphOperators operators_;
+    SphOperators<2> operators_;
     double time_ = 0.0, previous_dt_;
     std::size_t step_count_ = 0;
     StepStats stats_;
-    DfsphSolver solver_;
+    DfsphSolver<2> solver_;
     void prepare_geometry();
     void predict_velocity(const Vec2 &acceleration, double dt);
     void advect_positions(double dt);

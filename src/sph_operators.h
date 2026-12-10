@@ -4,16 +4,19 @@
 #include "neighbors.h"
 
 namespace apple {
-/** Position-dependent SPH data shared by both DFSPH solves.
+/** Position-dependent SPH data shared by both DFSPH solves, in D dimensions.
  * Rebuild after advection; never rebuild inside a velocity solve.
+ * A = spacing^D is the rest volume per particle (an area in 2D, a volume in 3D).
  * g_ij = A grad_i W_ij [1/m], G_i includes boundary gradients.
- * Akinci V_b are areas in this 2D formulation. Boundary positions, velocities and
+ * Akinci V_b have the same units as A. Boundary positions, velocities and
  * V_b remain prescribed during each solve; continuity uses relative velocities.
+ * Only SphOperators<2> is compiled for now: the boundary samples and pressure
+ * ledger it reads and writes are still 2D types (made generic in a later step).
  */
-class SphOperators {
+template <int D> class SphOperators {
   public:
     explicit SphOperators(const Config &config, const BoundarySamples &boundaries);
-    void rebuild(Particles &particles, const BoundarySamples &boundaries);
+    void rebuild(Particles<D> &particles, const BoundarySamples &boundaries);
     /** Refresh prescribed velocities without rebuilding position-dependent data.
      * Fluid/boundary positions, sample identities and boundary weights must be
      * unchanged since rebuild(). Does not update particle rates; call update_rates()
@@ -21,13 +24,13 @@ class SphOperators {
      */
     void refresh_boundary_velocities(const BoundarySamples &boundaries);
     /** Eq. 6: compute (D rho/Dt)/rho0 [1/s], compression positive; divergence=-rate/s. */
-    void update_rates(Particles &particles) const;
+    void update_rates(Particles<D> &particles) const;
     /** Symmetric pressure update: v_i -= c_i G_i + sum_j c_j g_ij.
      * Coefficients [m²/s] must all be computed from the same velocity state (Jacobi).
      * This is -J^T c for the fluid-density Jacobian with prescribed boundaries.
      * It contains the boundary response already; no separate wall pressure is added.
      */
-    void apply_pressure(Particles &particles, const std::vector<double> &coefficients,
+    void apply_pressure(Particles<D> &particles, const std::vector<double> &coefficients,
                         PressureReactions *reactions = nullptr,
                         PressureApplication source = PressureApplication::Iteration) const;
     /** XSPH velocity smoothing (artificial viscosity), applied as a velocity filter:
@@ -41,7 +44,7 @@ class SphOperators {
      * the current positions. All changes come from the input velocities (order-independent).
      * epsilon == 0 returns immediately, leaving velocities bitwise unchanged.
      */
-    void apply_xsph(Particles &particles, double epsilon) const;
+    void apply_xsph(Particles<D> &particles, double epsilon) const;
     const std::vector<double> &inverse_diagonal() const {
         return inverse_diagonal_;
     }
@@ -55,18 +58,19 @@ class SphOperators {
   private:
     struct Gradient {
         std::size_t index;
-        Vec2 value;
+        Vec<D> value;
     };
-    double area_, rest_density_, mass_;
-    CubicSpline2D kernel_;
-    NeighborGrid<2> fluid_grid_, boundary_grid_;
+    // Rest volume per particle A = spacing^D [m^D], rest density, particle mass.
+    double particle_volume_, rest_density_, mass_;
+    CubicSpline<D> kernel_;
+    NeighborGrid<D> fluid_grid_, boundary_grid_;
     std::vector<std::vector<std::size_t>> fluid_neighbors_, boundary_neighbors_;
     std::vector<std::vector<Gradient>> fluid_gradients_, boundary_gradients_;
-    Positions2 boundary_velocities_; // Snapshot matching the frozen gradient cache.
-    Positions2 boundary_positions_;
+    Positions<D> boundary_velocities_; // Snapshot matching the frozen gradient cache.
+    Positions<D> boundary_positions_;
     std::vector<std::size_t> boundary_owners_;
     bool has_boundary_motion_ = false;
-    Positions2 gradient_sum_;
+    Positions<D> gradient_sum_;
     std::vector<double> inverse_diagonal_;
 };
 } // namespace apple

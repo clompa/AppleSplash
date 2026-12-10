@@ -25,7 +25,7 @@ void compare_refresh(BodyShape shape) {
     Simulation simulation(config);
     auto boundary = simulation.boundaries();
     auto particles = simulation.particles();
-    SphOperators cached(config, boundary);
+    SphOperators<2> cached(config, boundary);
     cached.rebuild(particles, boundary);
     const auto density = particles.density_ratio;
     const auto diagonal = cached.inverse_diagonal();
@@ -48,7 +48,7 @@ void compare_refresh(BodyShape shape) {
         cached.refresh_boundary_velocities(boundary);
         check(refreshed.density_rate == stationary_rate, "refresh must not mutate particle rates");
         cached.update_rates(refreshed);
-        SphOperators reference(config, boundary);
+        SphOperators<2> reference(config, boundary);
         reference.rebuild(rebuilt, boundary);
         check(refreshed.density_rate == rebuilt.density_rate, "continuity differs from rebuild");
         check(refreshed.divergence == rebuilt.divergence, "divergence differs from rebuild");

@@ -133,7 +133,7 @@ void TankBoundaries::reset_contacts(std::size_t particle_count) {
     wall_side_.assign(particle_count, {1, 1, -1});
 }
 
-void TankBoundaries::constrain_velocity(Particles &particles, double dt, bool before_advection,
+void TankBoundaries::constrain_velocity(Particles<2> &particles, double dt, bool before_advection,
                                         StepStats &stats) {
     // Explicit frictionless, zero-restitution contact. Boundary SPH support alone
     // cannot prevent an under-dense free-surface particle from entering a wall.

@@ -4,7 +4,8 @@
 #include <cmath>
 #include <stdexcept>
 namespace apple {
-double choose_timestep(const Config &config, const Particles &particles, double time,
+template <int D>
+double choose_timestep(const Config &config, const Particles<D> &particles, double time,
                        double previous_dt, std::size_t step_count,
                        const std::vector<RigidBody2D> &bodies) {
     double dt = config.initial_dt;
@@ -50,5 +51,9 @@ double choose_timestep(const Config &config, const Particles &particles, double 
     // The final partial step may be shorter than the configured adaptive minimum.
     return std::min(dt, config.duration - time);
 }
+
+// Explicit instantiation of the function template for D = 2.
+template double choose_timestep<2>(const Config &, const Particles<2> &, double, double,
+                                   std::size_t, const std::vector<RigidBody2D> &);
 
 } // namespace apple

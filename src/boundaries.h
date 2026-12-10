@@ -62,7 +62,7 @@ class TankBoundaries {
     explicit TankBoundaries(const Config &config);
     void reset_contacts(std::size_t particle_count);
     /** Restrict swept crossings before advection, or inward velocity at contact afterward. */
-    void constrain_velocity(Particles &particles, double dt, bool before_advection,
+    void constrain_velocity(Particles<2> &particles, double dt, bool before_advection,
                             StepStats &stats);
     /** Inspect an actual displacement without changing position or velocity. */
     void check_crossing(std::size_t i, const Vec2 &previous, const Vec2 &next,

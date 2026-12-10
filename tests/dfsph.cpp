@@ -31,7 +31,7 @@ Config scene() {
 /** Independent literal Eq. 6/8 and Algorithms 2/3 using per-depth masses.
  * No production density/rate/factor/correction helper constructs the expectation.
  */
-Positions2 paper_iteration(const Config &c, const Particles &p, double dt, bool density,
+Positions2 paper_iteration(const Config &c, const Particles<2> &p, double dt, bool density,
                           std::vector<double> *stiffness = nullptr,
                           const BoundarySamples *boundary = nullptr) {
     const std::size_t n = p.position.size();
@@ -141,13 +141,13 @@ void static_boundary_paper_test() {
                 for (bool density : {false, true}) {
                     for (double dt : {0.001, 0.0005}) {
                         auto p = original;
-                        SphOperators geometry(c, boundary);
+                        SphOperators<2> geometry(c, boundary);
                         geometry.rebuild(p, boundary);
                         const auto expected = paper_iteration(c, p, dt, density, nullptr, &boundary);
                         const auto fluid_only = paper_iteration(c, p, dt, density);
                         auto contact = distant_contact_segments(c, p.position.size());
                         StepStats step;
-                        DfsphSolver solver({1e-12, 1e-12, 1.0, 1, 1, 1, false});
+                        DfsphSolver<2> solver({1e-12, 1e-12, 1.0, 1, 1, 1, false});
 
                         // One cold, full update is compared with literal per-depth
                         // masses and Psi, at two dt powers and nonunit slice depths.
@@ -188,10 +188,10 @@ void static_boundary_floor_test() {
     boundary.velocity = {Vec2::Zero()};
     boundary.body_id = {0};
     boundary.volume = {1/kernel.value(0)}; // Akinci self sum for one boundary sample.
-    Particles p;
+    Particles<2> p;
     p.position = {{0.5, 0.5}};
     p.velocity = {{1, 0}};
-    SphOperators geometry(c, boundary);
+    SphOperators<2> geometry(c, boundary);
     geometry.rebuild(p, boundary);
 
     // With no fluid neighbor, D contains only |V_b grad W|². A near-cutoff
@@ -204,7 +204,7 @@ void static_boundary_floor_test() {
     const auto expected = paper_iteration(c, p, 0.001, false, nullptr, &boundary);
     auto contact = distant_contact_segments(c, 1);
     StepStats step;
-    DfsphSolver solver({1e-30, 1e-30, 1.0, 1, 1, 1, false});
+    DfsphSolver<2> solver({1e-30, 1e-30, 1.0, 1, 1, 1, false});
     solver.solve_divergence(p, geometry, contact, 0.001, c.mass(), step);
     near((p.velocity[0]-expected[0]).norm(), 0.0, 1e-13, "clamped static wall correction");
     check(step.wall_contacts == 0, "no contact in weak-wall floor check");
@@ -213,8 +213,8 @@ void static_boundary_floor_test() {
 void sparse_and_singular_test() {
     const auto c = scene();
     BoundarySamples empty;
-    SphOperators geometry(c, empty);
-    Particles p;
+    SphOperators<2> geometry(c, empty);
+    Particles<2> p;
     p.position = {{0.5, 0.5}, {0.5 + c.support_radius - 1e-6, 0.5}};
     p.velocity = {{1, 0}, {-1, 0}};
     geometry.rebuild(p, empty);
@@ -228,7 +228,7 @@ void sparse_and_singular_test() {
     TankBoundaries walls(c);
     walls.reset_contacts(2);
     StepStats step;
-    DfsphSolver solver({1e-30, 1e-30, 1, 1, 1, 1, false});
+    DfsphSolver<2> solver({1e-30, 1e-30, 1, 1, 1, 1, false});
     const auto expected = paper_iteration(c, p, 0.001, false);
     const double before = p.velocity[0].x();
     const auto stats = solver.solve_divergence(p, geometry, walls, 0.001, c.mass(), step);
@@ -376,14 +376,14 @@ void warm_timestep_and_separation_test() {
 void changing_support_warm_test() {
     auto c = scene();
     BoundarySamples empty;
-    Particles p;
+    Particles<2> p;
     p.position = {{.5, .5}, {.5 + c.support_radius - 1e-6, .5}};
     p.velocity = {{1, 0}, {-1, 0}};
-    SphOperators geometry(c, empty);
+    SphOperators<2> geometry(c, empty);
     geometry.rebuild(p, empty);
     TankBoundaries walls(c);
     walls.reset_contacts(2);
-    DfsphSolver solver({1e-8, 1e-8, .25, 2, 1, 200, true});
+    DfsphSolver<2> solver({1e-8, 1e-8, .25, 2, 1, 200, true});
     StepStats step;
     solver.solve_divergence(p, geometry, walls, .001, c.mass(), step);
     p.position[1] = {.55, .5};

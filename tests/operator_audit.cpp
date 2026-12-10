@@ -43,10 +43,10 @@ void audit(bool corner, double boundary_spacing, double depth, bool with_circle 
     c.validate();
     const SceneBoundaries walls(c);
     const auto &boundary = walls.samples();
-    Particles p;
+    Particles<2> p;
     p.position = sample_initial_fluid(c);
     p.velocity.assign(p.position.size(), Vec2::Zero());
-    SphOperators geometry(c, boundary);
+    SphOperators<2> geometry(c, boundary);
     geometry.rebuild(p, boundary);
     const auto positions = p.position;
     const Eigen::Index n = positions.size();

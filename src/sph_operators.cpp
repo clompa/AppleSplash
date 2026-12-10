@@ -4,14 +4,16 @@
 #include <algorithm>
 
 namespace apple {
-SphOperators::SphOperators(const Config &config, const BoundarySamples &boundaries)
-    : area_(config.area()), rest_density_(config.rest_density), mass_(config.mass()),
+template <int D>
+SphOperators<D>::SphOperators(const Config &config, const BoundarySamples &boundaries)
+    : particle_volume_(config.area()), rest_density_(config.rest_density), mass_(config.mass()),
       kernel_(config.support_radius),
       fluid_grid_(config.support_radius), boundary_grid_(config.support_radius) {
     boundary_grid_.build(boundaries.position);
 }
 
-void SphOperators::rebuild(Particles &particles, const BoundarySamples &boundaries) {
+template <int D>
+void SphOperators<D>::rebuild(Particles<D> &particles, const BoundarySamples &boundaries) {
     const auto &positions = particles.position;
     const std::size_t particle_count = positions.size();
 
@@ -43,25 +45,25 @@ void SphOperators::rebuild(Particles &particles, const BoundarySamples &boundari
         auto &boundary_gradients = boundary_gradients_[i];
         boundary_gradients.clear();
         double density_ratio = 0.0, fluid_gradient_squared_sum = 0.0;
-        Vec2 total_gradient = Vec2::Zero();
+        Vec<D> total_gradient = Vec<D>::Zero();
 
         // Fluid samples contribute to density and to both terms of the projection diagonal.
         for (auto j : fluid_neighbors_[i]) {
-            density_ratio += area_ * kernel_.value((positions[i] - positions[j]).norm());
+            density_ratio += particle_volume_ * kernel_.value((positions[i] - positions[j]).norm());
             if (i == j)
                 continue;
-            const Vec2 gradient = area_ * kernel_.gradient(positions[i] - positions[j]);
+            const Vec<D> gradient = particle_volume_ * kernel_.gradient(positions[i] - positions[j]);
             gradients.push_back({j, gradient});
             total_gradient += gradient;
             fluid_gradient_squared_sum += gradient.squaredNorm();
         }
 
-        // Akinci V_b is an area in 2D: V_b*W is dimensionless density support.
+        // Akinci V_b [m^D] times W [1/m^D] is dimensionless density support.
         // Prescribed samples affect the fluid gradient but have no velocity unknowns.
         for (auto b : boundary_neighbors_[i]) {
             density_ratio +=
                 boundaries.volume[b] * kernel_.value((positions[i] - boundaries.position[b]).norm());
-            const Vec2 gradient = boundaries.volume[b] * kernel_.gradient(positions[i] - boundaries.position[b]);
+            const Vec<D> gradient = boundaries.volume[b] * kernel_.gradient(positions[i] - boundaries.position[b]);
             boundary_gradients.push_back({b, gradient});
             total_gradient += gradient;
         }
@@ -85,16 +87,18 @@ void SphOperators::rebuild(Particles &particles, const BoundarySamples &boundari
     update_rates(particles);
 }
 
-void SphOperators::refresh_boundary_velocities(const BoundarySamples &boundaries) {
+template <int D>
+void SphOperators<D>::refresh_boundary_velocities(const BoundarySamples &boundaries) {
     boundary_velocities_ = boundaries.velocity;
+    // "Any component nonzero", for any D (2D: same as v.x() != 0 || v.y() != 0).
     has_boundary_motion_ = std::any_of(boundary_velocities_.begin(), boundary_velocities_.end(),
-        [](const Vec2 &v) { return v.x() != 0.0 || v.y() != 0.0; });
+        [](const Vec<D> &v) { return (v.array() != 0.0).any(); });
 }
 
 /**
  * @brief Evaluate continuity with prescribed boundary-relative velocities.
  */
-void SphOperators::update_rates(Particles &particles) const {
+template <int D> void SphOperators<D>::update_rates(Particles<D> &particles) const {
     const auto &velocities = particles.velocity;
     for_each_particle(velocities.size(), [&](std::size_t i) {
         // d_i = sum_j A*(v_i-v_j).grad W_ij
@@ -115,7 +119,8 @@ void SphOperators::update_rates(Particles &particles) const {
     });
 }
 
-void SphOperators::apply_xsph(Particles &particles, double epsilon) const {
+template <int D>
+void SphOperators<D>::apply_xsph(Particles<D> &particles, double epsilon) const {
     // Off by default: skip all arithmetic so disabled runs reproduce old results exactly.
     if (epsilon == 0.0)
         return;
@@ -126,14 +131,14 @@ void SphOperators::apply_xsph(Particles &particles, double epsilon) const {
     // Pass 1: compute every change from the SAME old velocities (Jacobi snapshot).
     // Updating in place would make the result depend on particle order and break
     // the pairwise cancellation that conserves momentum.
-    Positions2 smoothing(velocities.size(), Vec2::Zero());
+    Positions<D> smoothing(velocities.size(), Vec<D>::Zero());
     for_each_particle(velocities.size(), [&](std::size_t i) {
         for (auto j : fluid_neighbors_[i]) {
             if (i == j)
                 continue; // v_i - v_i = 0; skip the self term.
             // Neighbour volume A/s with the pair-averaged density ratio: w_ij == w_ji
             // bitwise (same distance, commutative sum), so pair changes cancel exactly.
-            const double weight = area_ * kernel_.value((positions[i] - positions[j]).norm()) /
+            const double weight = particle_volume_ * kernel_.value((positions[i] - positions[j]).norm()) /
                                   (0.5 * (density_ratio[i] + density_ratio[j]));
             smoothing[i] += weight * (velocities[j] - velocities[i]);
         }
@@ -147,13 +152,14 @@ void SphOperators::apply_xsph(Particles &particles, double epsilon) const {
     });
 }
 
-void SphOperators::apply_pressure(Particles &particles,
-                                  const std::vector<double> &coefficients,
-                                  PressureReactions *reactions, PressureApplication source) const {
+template <int D>
+void SphOperators<D>::apply_pressure(Particles<D> &particles,
+                                     const std::vector<double> &coefficients,
+                                     PressureReactions *reactions, PressureApplication source) const {
     for_each_particle(particles.velocity.size(), [&](std::size_t i) {
         // Own constraint: G_i includes both fluid and Akinci boundary gradients.
         // Its boundary part is -c_i sum_b V_b grad W_ib (no boundary coefficient).
-        Vec2 correction = coefficients[i] * gradient_sum_[i];
+        Vec<D> correction = coefficients[i] * gradient_sum_[i];
         // Neighbor fluid constraints supply the symmetric counterpart. Frozen
         // boundary samples have no independent constraint/pressure unknown here.
         for (const auto &g : fluid_gradients_[i])
@@ -173,10 +179,14 @@ void SphOperators::apply_pressure(Particles &particles,
         // Do not recompute a second pressure force or multiply by dt again.
         if (coefficients[i] != 0.0)
             for (const auto &g : boundary_gradients_[i]) {
-                const Vec2 body_impulse = mass_ * coefficients[i] * g.value;
+                const Vec<D> body_impulse = mass_ * coefficients[i] * g.value;
                 reactions->add(boundary_owners_[g.index], boundary_positions_[g.index],
                                body_impulse, source);
             }
     }
 }
+
+// Explicit instantiation. Only D = 2 for now: BoundarySamples and PressureReactions
+// are still 2D types, so SphOperators<3> would not compile yet.
+template class SphOperators<2>;
 } // namespace apple

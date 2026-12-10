@@ -38,19 +38,19 @@ Config scene(BodyShape shape, double depth = 0.7) {
     return c;
 }
 
-Vec2 momentum(const Particles &p, double mass) {
+Vec2 momentum(const Particles<2> &p, double mass) {
     Vec2 result = Vec2::Zero();
     for (const auto &v : p.velocity) result += mass*v;
     return result;
 }
-double angular_momentum(const Particles &p, double mass) {
+double angular_momentum(const Particles<2> &p, double mass) {
     double result = 0;
     for (std::size_t i = 0; i < p.position.size(); ++i)
         result += mass * cross2(p.position[i], p.velocity[i]);
     return result;
 }
 
-void check_balance(const Particles &before, const Particles &after, double mass,
+void check_balance(const Particles<2> &before, const Particles<2> &after, double mass,
                    const PressureReactions &reactions) {
     Vec2 balance = momentum(after, mass) - momentum(before, mass);
     double angular = angular_momentum(after, mass) - angular_momentum(before, mass);
@@ -69,10 +69,10 @@ void signed_pair_reference(BodyShape shape, double depth) {
     const auto c = scene(shape, depth);
     const SceneBoundaries boundaries(c);
     const auto &samples = boundaries.samples();
-    Particles p;
+    Particles<2> p;
     p.position = {{0.17, 0.025}, {0.24, 0.035}, {0.29, 0.10}, {0.14, 0.17}};
     p.velocity.assign(p.position.size(), Vec2(0.02, -0.03));
-    SphOperators geometry(c, samples);
+    SphOperators<2> geometry(c, samples);
     geometry.rebuild(p, samples);
     PressureReactions reactions;
     reactions.reset(boundaries.bodies());
@@ -128,10 +128,10 @@ void signed_pair_reference(BodyShape shape, double depth) {
 void solver_warm_start(BodyShape shape, bool density) {
     const auto c = scene(shape);
     const SceneBoundaries boundaries(c);
-    Particles initial;
+    Particles<2> initial;
     initial.position = {{0.285, 0.10}};
     initial.velocity = {{-10, -0.2}};
-    SphOperators geometry(c, boundaries.samples());
+    SphOperators<2> geometry(c, boundaries.samples());
     geometry.rebuild(initial, boundaries.samples());
 
     // Contact is deliberately distant while SPH samples stay in their real scene.
@@ -142,7 +142,7 @@ void solver_warm_start(BodyShape shape, bool density) {
     walls.reset_contacts(1);
     control_walls.reset_contacts(1);
     const SolverSettings settings{1e-8, 1e-8, 0.25, 2, 1, 200, true};
-    DfsphSolver solver(settings), control(settings);
+    DfsphSolver<2> solver(settings), control(settings);
     PressureReactions reactions;
     for (int round = 0; round < 2; ++round) {
         auto p = initial, unmeasured = initial;
