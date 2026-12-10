@@ -13,15 +13,17 @@ void require(bool condition, const char *message) {
     if (!condition)
         throw std::runtime_error(message);
 }
-Eigen::VectorXd flatten(const Positions2 &vectors) {
-    Eigen::VectorXd result(2 * vectors.size());
+template <int D> Eigen::VectorXd flatten(const Positions<D> &vectors) {
+    Eigen::VectorXd result(D * vectors.size());
     for (std::size_t i = 0; i < vectors.size(); ++i)
-        result.segment<2>(2*i) = vectors[i];
+        result.template segment<D>(D * i) = vectors[i];
     return result;
 }
 
-void audit(bool corner, double boundary_spacing, double depth, bool with_circle = false,
-           BodyShape shape = BodyShape::Circle) {
+/** 2D scenes: a straight floor patch or a corner patch, optionally around a circle
+ * or rectangle; depth only scales mass (the operators use rest-volume fractions). */
+Config<2> scene_2d(bool corner, double boundary_spacing, double depth, bool with_circle,
+                   BodyShape shape) {
     Config<2> c;
     c.spacing = 0.025;
     c.boundary_spacing = boundary_spacing;
@@ -41,21 +43,40 @@ void audit(bool corner, double boundary_spacing, double depth, bool with_circle 
         }
     }
     c.validate();
-    const SceneBoundaries<2> walls(c);
+    return c;
+}
+
+/** 3D scenes (3D support 2 spacings): a 4 x 3 x 4 patch on the middle of the floor, or
+ * in a corner touching the floor and two walls, in a small tank (the all-pairs density
+ * below loops over every boundary sample). */
+Config<3> scene_3d(bool corner, double boundary_spacing) {
+    Config<3> c;
+    c.spacing = 0.025;
+    c.boundary_spacing = boundary_spacing;
+    c.support_radius = 2.0 * c.spacing;
+    c.tank = {{0, 0, 0}, {0.3, 0.3, 0.3}};
+    c.block = corner ? Box3{{0, 0, 0}, {0.1, 0.075, 0.1}}
+                     : Box3{{0.1, 0, 0.1}, {0.2, 0.075, 0.2}};
+    c.validate();
+    return c;
+}
+
+template <int D> void audit(const Config<D> &c, const std::string &name) {
+    const SceneBoundaries<D> walls(c);
     const auto &boundary = walls.samples();
-    Particles<2> p;
+    Particles<D> p;
     p.position = sample_initial_fluid(c);
-    p.velocity.assign(p.position.size(), Vec2::Zero());
-    SphOperators<2> geometry(c, boundary);
+    p.velocity.assign(p.position.size(), Vec<D>::Zero());
+    SphOperators<D> geometry(c, boundary);
     geometry.rebuild(p, boundary);
     const auto positions = p.position;
     const Eigen::Index n = positions.size();
-    const CubicSpline2D kernel(c.support_radius);
+    const CubicSpline<D> kernel(c.support_radius);
 
     // This all-pairs density calculation does not use the production neighbor
     // lists or gradient cache. Boundary positions AND V_b stay fixed when fluid
     // coordinates are perturbed: they are not independent velocity unknowns.
-    auto density = [&](const Positions2 &points) {
+    auto density = [&](const Positions<D> &points) {
         Eigen::VectorXd s(n);
         for (Eigen::Index i = 0; i < n; ++i) {
             s[i] = 0.0;
@@ -74,17 +95,22 @@ void audit(bool corner, double boundary_spacing, double depth, bool with_circle 
     // Centered differences form every column of the fluid density Jacobian J.
     // No solver or geometric contact operation is invoked anywhere in this audit.
     const double epsilon = 1e-7;
-    Eigen::MatrixXd J(n, 2*n);
-    for (Eigen::Index k = 0; k < 2*n; ++k) {
+    Eigen::MatrixXd J(n, D*n);
+    for (Eigen::Index k = 0; k < D*n; ++k) {
         auto plus = positions, minus = positions;
-        plus[k/2][k%2] += epsilon;
-        minus[k/2][k%2] -= epsilon;
+        plus[k/D][k%D] += epsilon;
+        minus[k/D][k%D] -= epsilon;
         J.col(k) = (density(plus)-density(minus))/(2*epsilon);
     }
-    for (Eigen::Index i = 0; i < n; ++i)
-        p.velocity[i] = {0.1*std::sin(i+1.0), 0.1*std::cos(2*i+0.5)};
+    // Arbitrary smooth test velocities (third component only in 3D).
+    for (Eigen::Index i = 0; i < n; ++i) {
+        const double components[3] = {0.1*std::sin(i+1.0), 0.1*std::cos(2*i+0.5),
+                                      0.1*std::sin(3*i+0.2)};
+        for (int a = 0; a < D; ++a)
+            p.velocity[i][a] = components[a];
+    }
     geometry.update_rates(p);
-    const Eigen::VectorXd velocity = flatten(p.velocity);
+    const Eigen::VectorXd velocity = flatten<D>(p.velocity);
     const Eigen::VectorXd expected_rate = J*velocity;
     double rate_error = 0.0, divergence_error = 0.0;
     for (Eigen::Index i = 0; i < n; ++i) {
@@ -112,7 +138,7 @@ void audit(bool corner, double boundary_spacing, double depth, bool with_circle 
         cvec[i] = coefficients[i] = 0.001*std::sin(0.7*i+0.3);
     const Eigen::VectorXd expected_velocity = velocity-J.transpose()*cvec;
     geometry.apply_pressure(p, coefficients);
-    const double correction_error = (flatten(p.velocity)-expected_velocity).lpNorm<Eigen::Infinity>();
+    const double correction_error = (flatten<D>(p.velocity)-expected_velocity).template lpNorm<Eigen::Infinity>();
 
     // Moving bodies are outside scope, but static weights and geometry must not be
     // mutated by a velocity operation. Rebuilding density must reproduce the state.
@@ -120,9 +146,8 @@ void audit(bool corner, double boundary_spacing, double depth, bool with_circle 
     for (Eigen::Index i = 0; i < n; ++i)
         require(std::abs(p.density_ratio[i]-reference_density[i]) < 1e-12,
                 "pressure correction changed geometry/density");
-    std::cout << (with_circle ? (shape == BodyShape::Circle ? "circle" : "rectangle") :
-                  corner ? "corner" : "straight") << " ds=" << boundary_spacing
-              << " depth=" << depth << " density=" << density_error << " rate=" << rate_error
+    std::cout << D << "D " << name << " particles=" << n << " samples=" << boundary.position.size()
+              << " density=" << density_error << " rate=" << rate_error
               << " divergence=" << divergence_error << " diagonal(relative)=" << diagonal_error
               << " adjoint=" << correction_error << '\n';
     require(density_error < 1e-12, "density sum mismatch");
@@ -137,9 +162,16 @@ int main() {
         for (bool corner : {false, true})
             for (double spacing : {0.025, 0.0125, 0.02})
                 for (double depth : {0.7, 2.3})
-                    audit(corner, spacing, depth);
-        audit(false, 0.02, 0.7, true);
-        audit(false, 0.02, 0.7, true, BodyShape::Rectangle);
+                    audit(scene_2d(corner, spacing, depth, false, BodyShape::Circle),
+                          std::string(corner ? "corner" : "straight") + " ds=" +
+                              std::to_string(spacing) + " depth=" + std::to_string(depth));
+        audit(scene_2d(false, 0.02, 0.7, true, BodyShape::Circle), "circle");
+        audit(scene_2d(false, 0.02, 0.7, true, BodyShape::Rectangle), "rectangle");
+        // 3D: the same operator identities with the 3D kernel, grid and tank samples.
+        for (bool corner : {false, true})
+            for (double spacing : {0.025, 0.0125, 0.02})
+                audit(scene_3d(corner, spacing),
+                      std::string(corner ? "corner" : "floor") + " ds=" + std::to_string(spacing));
         return 0;
     } catch (const std::exception &e) {
         std::cerr << e.what() << '\n';
