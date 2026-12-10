@@ -1,0 +1,14 @@
+{
+  "mode": "extruded_2d",
+  "extrusion": {
+    "layer_spacing_m": 0.025,
+    "depth_m": 0.2
+  },
+  "reconstruction": {
+    "particle_radius_m": 0.0125,
+    "smoothing_length_m": 0.05,
+    "cube_size_m": 0.00625,
+    "surface_threshold": 0.6,
+    "mesh_smoothing_iters": 10
+  }
+}

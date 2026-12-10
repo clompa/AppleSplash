@@ -256,6 +256,152 @@ fixed bounds containing all saved particles, including escaped fluid. Existing
 output files are refused. This is a 2D particle preview; surface rendering is a
 separate workflow. Copy the MP4 to your local machine to play it.
 
+## Offline water surface reconstruction
+
+These optional tools preserve the earlier extruded-2D rendering workflow as a
+starting point for ongoing 3D development. Reconstruction accepts native 3D
+positions with an explicit preset, but the Blender scene/animation builders
+currently support only extruded 2D tanks. Solid-object mesh/pose playback is not
+implemented here; use fluid-only scenes for this baseline. The output paths in
+the examples refer to historical local recordings, which are not committed.
+Native-3D presets, object-sampling visualization and 3D Blender scenes are follow-up
+work, separate from this tooling import.
+
+Rendering tools live in `rendering/`, separate from the C++ solver. Install the
+optional pinned dependency, then reconstruct one saved frame:
+
+```bash
+uv sync --locked --extra rendering
+uv run --locked --extra rendering python rendering/rendering_pipeline.py \
+  outputs/render_baseline_01/records --time 0.4 \
+  --out outputs/render_baseline_01/rendering/my_surface
+```
+
+Use an available completed run and a **new** output directory. `--time` selects
+the nearest saved timestamp, without interpolation. The default preset targets
+our coarse 0.025 m sampling: eight depth layers represent a 0.2 m extrusion.
+It produces `particles.vtk`, `water.obj`, a tool log, and JSON settings/provenance.
+These are extruded 2D dynamics; the simulator and its records remain unchanged.
+
+`extrusion.py` converts XY positions to cell-centred XYZ layers.
+`reconstruction.py` accepts finite 3D positions independently of their source.
+`rendering_pipeline.py` coordinates record loading, optional extrusion, and
+reconstruction. A `native_3d` preset omits `extrusion` and expects CSV `id,x,y,z`
+columns; this path is currently checked with synthetic data, not a 3D solver.
+
+All preset lengths are **metres**; the wrapper converts smoothing length and
+cube size to the CLI's particle-radius multiples. The initial radius is half the
+coarse fluid spacing; the baseline has no mesh smoothing. This is a visualization
+preset, not a physical calibration: threshold/kernel choices round surfaces and
+can change apparent volume or extend meshes beyond walls. Use a separate preset
+for different particle sampling. No Blender scene is created at this stage.
+
+Focused checks: `.venv/bin/python -m unittest discover -s tests -p test_rendering.py`.
+
+### Mesh sequence inspection in Polyscope
+
+Reconstruct a short interval first, then omit `--end`/`--stride` to process the
+whole recording. Sequence selection uses actual saved timestamps; `--stride`
+keeps every Nth saved frame and always includes the last sample in the interval.
+There is no particle or mesh interpolation.
+
+```bash
+uv sync --locked --extra rendering
+uv run --locked --extra rendering python rendering/rendering_pipeline.py \
+  outputs/render_baseline_01/records --sequence --end 0.4 --stride 5 \
+  --out outputs/render_baseline_01/rendering/my_short_sequence
+uv run --locked --extra rendering python rendering/mesh_viewer.py \
+  outputs/render_baseline_01/rendering/my_short_sequence
+```
+
+Each new sequence owns `sequence.json` and a directory per mesh with its particles,
+settings, input hashes and tool log. Progress is recorded after every completed
+mesh. A failure/interruption retains partial results with `failed`/`running`
+status; replay accepts completed sequences. Existing output directories are
+refused. The index uses relative artifact paths, so a completed sequence can be
+copied to another machine for viewing without the original simulation records.
+
+The Python viewer is independent of the C++ particle viewer. It offers play/pause,
+previous/next frame, a frame slider, speed control, mesh edges and prepared-particle
+overlays. It replaces the mesh as triangle connectivity changes, holding only one
+active mesh. Playback follows elapsed physical time and may skip samples on slow
+machines; single-step to inspect every frame. The camera stays fixed until moved
+or refitted. The initial camera fits the tank; **Fit all** includes escaped fluid,
+which may extend far outside it. Depth connectors are extrusion outlines, not
+simulated front/back walls. No rigid objects exist in the current records.
+
+Useful checks, screenshots, and initial display options:
+
+```bash
+uv run --locked --extra rendering python rendering/mesh_viewer.py SEQUENCE --check
+uv run --locked --extra rendering python rendering/mesh_viewer.py SEQUENCE --smoke --backend openGL3_egl
+uv run --locked --extra rendering python rendering/mesh_viewer.py SEQUENCE --frame 4 --screenshot NEW_IMAGE.png --backend openGL3_egl
+uv run --locked --extra rendering python rendering/mesh_viewer.py SEQUENCE --particles --edges --fit all
+```
+
+Interactive use needs a working OpenGL display. The explicit EGL backend supports
+headless graphics checks on compatible Linux drivers; `--check` needs no graphics
+context. Screenshot outputs must be new. These tools inspect existing geometry;
+they do not run physics or create a Blender scene. Video encoding remains a later
+step after sequence inspection.
+
+### Minimal Blender scene (one frame)
+
+Use Blender's bundled Python to create a scene from an already reconstructed frame:
+
+```bash
+blender --background --python-exit-code 1 --python rendering/blender_scene.py -- \
+  outputs/render_baseline_01/rendering/mesh_sequence_full/frame_000020 \
+  --out outputs/render_baseline_01/rendering/my_blender_scene
+```
+
+The output directory must be new. By default this saves `scene.blend` without
+rendering. Add `--render` to also produce `image.png`; `--samples` sets Cycles
+samples (default 32). `status.json` records `creating_scene`, `scene_ready`,
+`rendering`, `completed` or `failed`. Keep a terminal log when launching a detached
+job; a killed/crashed process may leave its last status unchanged.
+
+`create_scene()` builds the physical bottom/side walls, fixed camera, broad light
+and opaque materials. `load_water_mesh()` changes only water geometry, and
+`render_image()` renders the current scene. These functions can be reused by a
+later animation driver; this CLI currently handles one extruded-2D frame only.
+There are no front/back walls, transparent water, scripted motion or physics
+reruns. Simulation XYZ is rotated to Blender `(x, -z, y)` consistently. The first
+image is for geometry inspection, not final water appearance. Scene creation
+checks cover saved-mesh size, recorded time and camera framing; inspect the actual
+render before proceeding to animation.
+
+### Blender animation from cached meshes
+
+The animation driver reuses `blender_scene.py`: create the scene once, replace
+only water geometry, render numbered PNGs, then encode an MP4 with system FFmpeg.
+Check representative geometry without rendering before launching the full job:
+
+```bash
+blender --background --python-exit-code 1 --python rendering/blender_animation.py -- \
+  outputs/render_baseline_01/rendering/mesh_sequence_full \
+  --out outputs/render_baseline_01/rendering/my_animation_check --check
+blender --background --python-exit-code 1 --python rendering/blender_animation.py -- \
+  outputs/render_baseline_01/rendering/mesh_sequence_full \
+  --out outputs/render_baseline_01/rendering/my_animation
+```
+
+Use fresh output paths. Default settings are 50 fps, 32 Cycles samples and 1280×720,
+with the same opaque materials and tank-focused camera as the still scene. Actual
+saved times select the most recent mesh for each movie time; faces are never
+interpolated. The endpoint image is included, so this 3-second recording produces
+151 images and a 3.02-second video. High splashes and escaped particles may leave
+the fixed view; the complete geometry remains available in Polyscope.
+
+`frame_mapping.json` records movie times, saved times and mesh paths. `status.json`
+tracks completed images, then `encoding` and `completed`/`failed`. The saved
+`scene.blend` contains the initial scene, not an embedded mesh-sequence animation;
+the driver supplies those meshes during rendering. Completed PNGs remain after
+failure, but automatic resume is not implemented. Long jobs should be detached
+with standard output/error redirected to a log. A killed process may leave its
+last status unchanged; consult that log and process state. Simulation and surface
+reconstruction are not rerun.
+
 ## Configuration
 
 Edit `experiments/reference_cases/dam_break.json`. Missing parameters use defaults, unknown keys are

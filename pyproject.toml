@@ -5,5 +5,11 @@ description = "Plots and reproducible validation experiments for the C++ DFSPH s
 requires-python = ">=3.10"
 dependencies = ["numpy>=2.0,<3", "matplotlib>=3.9,<4"]
 
+[project.optional-dependencies]
+rendering = [
+    "polyscope==2.6.1",
+    "pysplashsurf==0.14.1.0",
+]
+
 [tool.uv]
 package = false
