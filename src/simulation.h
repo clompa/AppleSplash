@@ -135,7 +135,7 @@ class Simulation {
     Config<2> config_;
     Particles<2> particles_;
     SceneBoundaries boundaries_;
-    TankBoundaries walls_;
+    TankBoundaries<2> walls_;
     SphOperators<2> operators_;
     double time_ = 0.0, previous_dt_;
     std::size_t step_count_ = 0;

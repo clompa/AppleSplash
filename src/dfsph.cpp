@@ -116,7 +116,7 @@ template <int D> void DfsphSolver<D>::reset_history() {
 
 template <int D>
 ProjectionStats DfsphSolver<D>::solve_density(Particles<D> &p, const SphOperators<D> &geometry,
-                                              TankBoundaries &walls, double dt, double mass,
+                                              TankBoundaries<D> &walls, double dt, double mass,
                                               StepStats &step, PressureReactions *reactions) {
     require_timestep(dt);
     ProjectionStats stats;
@@ -163,7 +163,7 @@ ProjectionStats DfsphSolver<D>::solve_density(Particles<D> &p, const SphOperator
 
 template <int D>
 ProjectionStats DfsphSolver<D>::solve_divergence(Particles<D> &p, const SphOperators<D> &geometry,
-                                                 TankBoundaries &walls, double dt, double mass,
+                                                 TankBoundaries<D> &walls, double dt, double mass,
                                                  StepStats &step, PressureReactions *reactions) {
     require_timestep(dt);
     ProjectionStats stats;
@@ -206,8 +206,8 @@ ProjectionStats DfsphSolver<D>::solve_divergence(Particles<D> &p, const SphOpera
     return stats;
 }
 
-// Explicit instantiation. Only D = 2 for now: TankBoundaries, StepStats and
-// PressureReactions are still 2D types, so DfsphSolver<3> would not compile yet.
+// Explicit instantiation. Only D = 2 for now: StepStats and PressureReactions are
+// still 2D types (TankBoundaries<3> needs them too), so DfsphSolver<3> would not compile yet.
 // The helper templates above are compiled automatically where DfsphSolver<2> calls them.
 template class DfsphSolver<2>;
 } // namespace apple

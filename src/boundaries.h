@@ -53,24 +53,65 @@ class SceneBoundaries {
     void synchronize_samples();
 };
 
-/** Finite, frictionless tank contact, separate from SPH sample ownership.
+/** One flat wall of the open-top tank: the line (2D) or plane (3D) where coordinate
+ * "axis" equals "coordinate". It is finite: along every other axis it spans only the
+ * tank's extent, so particles above the rim can spill over it.
+ * inside = +1 if the tank interior lies at larger coordinates (floor, min walls),
+ * -1 if it lies at smaller coordinates (max walls).
+ */
+struct TankWall {
+    int axis;
+    double coordinate;
+    int inside;
+};
+
+/** Open-top tank with y up: the floor plus a min and a max wall per horizontal axis.
+ * 2D: 3 walls (floor, x-min, x-max). 3D: 5 walls (floor, x-min, x-max, z-min, z-max).
+ */
+template <int D> constexpr int tank_wall_count = 2 * D - 1;
+
+/** The walls in a fixed order: floor, then for each horizontal axis (x, then z) its
+ * min and max wall. In 2D this is exactly the historical order floor, left, right.
+ */
+template <int D> std::array<TankWall, tank_wall_count<D>> tank_walls(const Box<D> &tank) {
+    std::array<TankWall, tank_wall_count<D>> walls{};
+    int id = 0;
+    walls[id++] = {1, tank.min[1], +1}; // floor y = min.y; no ceiling (open top)
+    for (int axis = 0; axis < D; ++axis) {
+        if (axis == 1)
+            continue; // y is vertical: the floor is its only wall
+        walls[id++] = {axis, tank.min[axis], +1};
+        walls[id++] = {axis, tank.max[axis], -1};
+    }
+    return walls;
+}
+
+/** Finite, frictionless tank contact, separate from SPH sample ownership, in D dimensions.
  * Persistent side labels resolve contact roundoff and allow spills above the rim.
  * Positions are never clipped. All contact work is accumulated in StepStats.
+ * Only TankBoundaries<2> is compiled for now: StepStats records the contact impulse
+ * and its angular impulse as 2D quantities (made generic in a later step).
  */
-class TankBoundaries {
+template <int D> class TankBoundaries {
   public:
-    explicit TankBoundaries(const Config<2> &config);
+    explicit TankBoundaries(const Config<D> &config);
     void reset_contacts(std::size_t particle_count);
     /** Restrict swept crossings before advection, or inward velocity at contact afterward. */
-    void constrain_velocity(Particles<2> &particles, double dt, bool before_advection,
+    void constrain_velocity(Particles<D> &particles, double dt, bool before_advection,
                             StepStats &stats);
     /** Inspect an actual displacement without changing position or velocity. */
-    void check_crossing(std::size_t i, const Vec2 &previous, const Vec2 &next,
+    void check_crossing(std::size_t i, const Vec<D> &previous, const Vec<D> &next,
                         StepStats &stats) const;
 
   private:
-    Box2 tank_;
+    static constexpr int wall_count = tank_wall_count<D>;
+    /** Does the point lie within the wall's finite extent (within tolerance) along every
+     * axis other than the wall's own? In 2D that is the one tangential coordinate. */
+    bool within_wall(const TankWall &wall, const Vec<D> &point, double tolerance) const;
+    Box<D> tank_;
+    std::array<TankWall, wall_count> walls_;
     double spacing_, mass_;
-    std::vector<std::array<int, 3>> wall_side_;
+    // Per particle and wall: the side (+1/-1) it was last clearly on.
+    std::vector<std::array<int, wall_count>> wall_side_;
 };
 } // namespace apple

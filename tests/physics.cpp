@@ -321,6 +321,33 @@ void finite_wall_test() {
     for (const auto &x : hit.particles().position)
         check(x.x() <= 1.0 + 1e-12, "finite wall stops crossing below rim");
 }
+// The tank clamp walls are a list built by tank_walls<D>. The order of that list is
+// the order in which walls are constrained, so in 2D it must stay the historical
+// floor, left, right; in 3D the two extra z walls are appended and the top stays open.
+void tank_walls_test() {
+    auto same = [](const TankWall &w, int axis, double coordinate, int inside) {
+        return w.axis == axis && w.coordinate == coordinate && w.inside == inside;
+    };
+    Box<2> tank2{{-0.1, 0.2}, {1.3, 2.4}};
+    auto walls2 = tank_walls<2>(tank2);
+    check(walls2.size() == 3, "2D tank has three clamp walls");
+    check(same(walls2[0], 1, 0.2, +1), "2D wall 0 is the floor");
+    check(same(walls2[1], 0, -0.1, +1), "2D wall 1 is the left wall");
+    check(same(walls2[2], 0, 1.3, -1), "2D wall 2 is the right wall");
+
+    Box<3> tank3{{-0.1, 0.2, -0.7}, {1.3, 2.4, 0.5}};
+    auto walls3 = tank_walls<3>(tank3);
+    check(walls3.size() == 5, "3D tank has five clamp walls");
+    check(same(walls3[0], 1, 0.2, +1), "3D wall 0 is the floor");
+    check(same(walls3[1], 0, -0.1, +1), "3D wall 1 is x min");
+    check(same(walls3[2], 0, 1.3, -1), "3D wall 2 is x max");
+    check(same(walls3[3], 2, -0.7, +1), "3D wall 3 is z min");
+    check(same(walls3[4], 2, 0.5, -1), "3D wall 4 is z max");
+    int vertical = 0;
+    for (const auto &w : walls3)
+        vertical += w.axis == 1 ? 1 : 0;
+    check(vertical == 1, "3D tank top is open: the floor is the only wall normal to y");
+}
 void roundoff_contact_test() {
     auto c = small();
     c.block = {{0.5, 0.5}, {0.525, 0.525}};
@@ -368,6 +395,7 @@ int main() {
         projection_test();
         dam_and_recording_test();
         finite_wall_test();
+        tank_walls_test();
         roundoff_contact_test();
         adaptive_test();
         std::cout << "All physics/configuration/recording checks passed\n";

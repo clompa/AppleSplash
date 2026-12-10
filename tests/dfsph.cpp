@@ -104,7 +104,7 @@ void literal_paper_test() {
     }
 }
 
-TankBoundaries distant_contact_segments(Config<2> c, std::size_t count) {
+TankBoundaries<2> distant_contact_segments(Config<2> c, std::size_t count) {
     // The solver currently requires a tank-contact object. Put its finite segments
     // far outside the fixture, while the SPH geometry retains the REAL nearby
     // Akinci walls. This isolates pressure without adding a test-only solver mode.
@@ -112,7 +112,7 @@ TankBoundaries distant_contact_segments(Config<2> c, std::size_t count) {
     c.tank.max += Vec2(10, 10);
     c.block.min += Vec2(10, 10);
     c.block.max += Vec2(10, 10);
-    TankBoundaries contact(c);
+    TankBoundaries<2> contact(c);
     contact.reset_contacts(count);
     return contact;
 }
@@ -225,7 +225,7 @@ void sparse_and_singular_test() {
           "weak pair exercises denominator floor");
     near(geometry.inverse_diagonal()[0], c.rest_density * c.rest_density / 1e-6, 1e-13,
          "normalized floor equals mass-form floor");
-    TankBoundaries walls(c);
+    TankBoundaries<2> walls(c);
     walls.reset_contacts(2);
     StepStats step;
     DfsphSolver<2> solver({1e-30, 1e-30, 1, 1, 1, 1, false});
@@ -381,7 +381,7 @@ void changing_support_warm_test() {
     p.velocity = {{1, 0}, {-1, 0}};
     SphOperators<2> geometry(c, empty);
     geometry.rebuild(p, empty);
-    TankBoundaries walls(c);
+    TankBoundaries<2> walls(c);
     walls.reset_contacts(2);
     DfsphSolver<2> solver({1e-8, 1e-8, .25, 2, 1, 200, true});
     StepStats step;

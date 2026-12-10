@@ -96,9 +96,6 @@ void SceneBoundaries::set_time(double time) {
     if (moving) normalize_samples();
 }
 
-TankBoundaries::TankBoundaries(const Config<2> &config)
-    : tank_(config.tank), spacing_(config.spacing), mass_(config.mass()) {}
-
 bool SceneBoundaries::predict_dynamics(const Vec2 &gravity, double dt) {
     bool dynamic = false;
     // This is a fluid-side velocity PREDICTION, not an update to Bullet. Starting
@@ -129,25 +126,48 @@ bool SceneBoundaries::finish_dynamics(const PressureReactions &density,
     return true;
 }
 
-void TankBoundaries::reset_contacts(std::size_t particle_count) {
-    wall_side_.assign(particle_count, {1, 1, -1});
+template <int D>
+TankBoundaries<D>::TankBoundaries(const Config<D> &config)
+    : tank_(config.tank), walls_(tank_walls<D>(config.tank)), spacing_(config.spacing),
+      mass_(config.mass()) {}
+
+template <int D>
+bool TankBoundaries<D>::within_wall(const TankWall &wall, const Vec<D> &point,
+                                    double tolerance) const {
+    // Written as "inside" tests (>= and <=), like the former 2D code, so that a NaN
+    // coordinate counts as outside the wall, exactly as before.
+    for (int axis = 0; axis < D; ++axis)
+        if (axis != wall.axis && !(point[axis] >= tank_.min[axis] - tolerance &&
+                                   point[axis] <= tank_.max[axis] + tolerance))
+            return false;
+    return true;
 }
 
-void TankBoundaries::constrain_velocity(Particles<2> &particles, double dt, bool before_advection,
-                                        StepStats &stats) {
+template <int D> void TankBoundaries<D>::reset_contacts(std::size_t particle_count) {
+    // Every particle starts on the inside of every wall (2D: {+1, +1, -1}).
+    std::array<int, wall_count> inside;
+    for (int id = 0; id < wall_count; ++id)
+        inside[id] = walls_[id].inside;
+    wall_side_.assign(particle_count, inside);
+}
+
+template <int D>
+void TankBoundaries<D>::constrain_velocity(Particles<D> &particles, double dt,
+                                           bool before_advection, StepStats &stats) {
     // Explicit frictionless, zero-restitution contact. Boundary SPH support alone
     // cannot prevent an under-dense free-surface particle from entering a wall.
     // Constrain velocities, never clip positions after integration.
     for (std::size_t i = 0; i < particles.position.size(); ++i) {
-        const Vec2 &position = particles.position[i];
-        Vec2 &velocity = particles.velocity[i];
-        const Vec2 velocity_before = velocity;
+        const Vec<D> &position = particles.position[i];
+        Vec<D> &velocity = particles.velocity[i];
+        const Vec<D> velocity_before = velocity;
         const double contact_tolerance = 1e-10 * spacing_;
 
         // Keep the approach side across roundoff at contact and legitimate spills over the rim.
-        auto constrain_segment = [&](int wall_id, int axis, double wall_coordinate,
-                                     double segment_min, double segment_max) {
-            const double distance = position[axis] - wall_coordinate;
+        auto constrain_wall = [&](int wall_id) {
+            const TankWall &wall = walls_[wall_id];
+            const int axis = wall.axis;
+            const double distance = position[axis] - wall.coordinate;
             if (std::abs(distance) > contact_tolerance)
                 wall_side_[i][wall_id] = distance > 0.0 ? 1 : -1;
             const int side = wall_side_[i][wall_id];
@@ -157,36 +177,35 @@ void TankBoundaries::constrain_velocity(Particles<2> &particles, double dt, bool
                 if (side * velocity[axis] >= 0.0)
                     return;
                 if (std::abs(distance) <= contact_tolerance &&
-                    position[1 - axis] >= segment_min - contact_tolerance &&
-                    position[1 - axis] <= segment_max + contact_tolerance) {
+                    within_wall(wall, position, contact_tolerance)) {
                     velocity[axis] = 0.0;
                     return;
                 }
                 const double hit_time = -distance / velocity[axis];
                 if (hit_time < 0.0 || hit_time > dt)
                     return;
-                const double tangential_position =
-                    position[1 - axis] + std::max(hit_time, 0.0) * velocity[1 - axis];
-                if (tangential_position >= segment_min - contact_tolerance &&
-                    tangential_position <= segment_max + contact_tolerance)
+                // Where the particle reaches the wall plane; only the tangential
+                // coordinates (all axes except the wall's own) are used below.
+                Vec<D> hit_point;
+                for (int other = 0; other < D; ++other)
+                    hit_point[other] = position[other] + std::max(hit_time, 0.0) * velocity[other];
+                if (within_wall(wall, hit_point, contact_tolerance))
                     velocity[axis] = -distance / dt;
 
             } else if (std::abs(distance) <= contact_tolerance &&
-                       position[1 - axis] >= segment_min - contact_tolerance &&
-                       position[1 - axis] <= segment_max + contact_tolerance &&
+                       within_wall(wall, position, contact_tolerance) &&
                        side * velocity[axis] < 0.0) {
                 // After advection, suppress inward velocity only at existing contacts.
                 velocity[axis] = 0.0;
             }
         };
-        // Two passes account for a tangential change from the other wall at corners.
-        for (int pass = 0; pass < 2; ++pass) {
-            constrain_segment(0, 1, tank_.min.y(), tank_.min.x(), tank_.max.x());
-            constrain_segment(1, 0, tank_.min.x(), tank_.min.y(), tank_.max.y());
-            constrain_segment(2, 0, tank_.max.x(), tank_.min.y(), tank_.max.y());
-        }
+        // Two passes account for a tangential change from another wall at corners.
+        for (int pass = 0; pass < 2; ++pass)
+            for (int wall_id = 0; wall_id < wall_count; ++wall_id)
+                constrain_wall(wall_id);
 
         // Log only the velocity change caused by this explicit wall constraint.
+        // (StepStats is still 2D: contact_impulse is a Vec2, the angular impulse a scalar.)
         if ((velocity - velocity_before).squaredNorm() > 0.0) {
             ++stats.wall_contacts;
             stats.contact_kinetic_change +=
@@ -197,10 +216,14 @@ void TankBoundaries::constrain_velocity(Particles<2> &particles, double dt, bool
     }
 }
 
-void TankBoundaries::check_crossing(std::size_t i, const Vec2 &previous, const Vec2 &next,
-                                    StepStats &stats) const {
-    auto check_crossing = [&](int id, int axis, double wall, double lo, double hi) {
-        const double previous_distance = previous[axis] - wall, next_distance = next[axis] - wall;
+template <int D>
+void TankBoundaries<D>::check_crossing(std::size_t i, const Vec<D> &previous, const Vec<D> &next,
+                                       StepStats &stats) const {
+    auto check_wall = [&](int id) {
+        const TankWall &wall = walls_[id];
+        const int axis = wall.axis;
+        const double previous_distance = previous[axis] - wall.coordinate,
+                     next_distance = next[axis] - wall.coordinate;
         const double eps = 1e-10 * spacing_;
         if (std::abs(previous_distance) <= eps) {
             if (wall_side_[i][id] * next_distance >= -eps)
@@ -210,14 +233,19 @@ void TankBoundaries::check_crossing(std::size_t i, const Vec2 &previous, const V
         }
         const double crossing_fraction =
             std::clamp(-previous_distance / (next_distance - previous_distance), 0.0, 1.0);
-        const double crossing_coordinate =
-            previous[1 - axis] + crossing_fraction * (next[1 - axis] - previous[1 - axis]);
-        if (crossing_coordinate >= lo && crossing_coordinate <= hi)
+        // Where the straight path crosses the wall plane; only tangential coordinates matter.
+        Vec<D> crossing_point;
+        for (int other = 0; other < D; ++other)
+            crossing_point[other] =
+                previous[other] + crossing_fraction * (next[other] - previous[other]);
+        if (within_wall(wall, crossing_point, 0.0))
             stats.wall_crossing_depth =
                 std::max(stats.wall_crossing_depth, std::abs(next_distance));
     };
-    check_crossing(0, 1, tank_.min.y(), tank_.min.x(), tank_.max.x());
-    check_crossing(1, 0, tank_.min.x(), tank_.min.y(), tank_.max.y());
-    check_crossing(2, 0, tank_.max.x(), tank_.min.y(), tank_.max.y());
+    for (int id = 0; id < wall_count; ++id)
+        check_wall(id);
 }
+
+// Explicit instantiation. Only D = 2 for now: StepStats is still 2D.
+template class TankBoundaries<2>;
 } // namespace apple

@@ -138,7 +138,7 @@ void solver_warm_start(BodyShape shape, bool density) {
     // This isolates the pressure budget, including the actual applied warm guess.
     auto distant = c;
     distant.tank = {{10, 10}, {11, 11}};
-    TankBoundaries walls(distant), control_walls(distant);
+    TankBoundaries<2> walls(distant), control_walls(distant);
     walls.reset_contacts(1);
     control_walls.reset_contacts(1);
     const SolverSettings settings{1e-8, 1e-8, 0.25, 2, 1, 200, true};
