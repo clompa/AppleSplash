@@ -27,27 +27,38 @@ void keys(const Json &j, std::initializer_list<const char *> allowed) {
 }
 
 /**
- * @brief Parse exactly two JSON components into an Eigen vector.
+ * @brief Parse exactly D JSON components into an Eigen vector.
  */
-Vec2 vector(const Json &j) {
-    if (!j.is_array() || j.size() != 2)
-        throw std::runtime_error("Expected a two-component vector");
-    return {j.at(0).get<double>(), j.at(1).get<double>()};
+template <int D> Vec<D> parse_vector(const Json &j) {
+    if (!j.is_array() || j.size() != D)
+        throw std::runtime_error("Expected a " + std::to_string(D) + "-component vector");
+    Vec<D> v;
+    for (int axis = 0; axis < D; ++axis)
+        v[axis] = j.at(axis).get<double>();
+    return v;
 }
 
 /**
- * @brief Parse required lower and upper bounds for one scene rectangle.
+ * @brief Parse required lower and upper bounds for one scene box (rectangle in 2D).
  */
-Box2 box(const Json &j) {
+template <int D> Box<D> parse_box(const Json &j) {
     keys(j, {"min", "max"});
-    return {vector(j.at("min")), vector(j.at("max"))};
+    return {parse_vector<D>(j.at("min")), parse_vector<D>(j.at("max"))};
 }
 
 /**
- * @brief Encode an Eigen vector as a two-element JSON array.
+ * @brief Encode any Eigen vector (2 or 3 components) as a JSON array.
  */
-Json array(const Vec2 &v) {
-    return Json::array({v.x(), v.y()});
+template <class Vector> Json json_array(const Vector &v) {
+    Json array = Json::array();
+    for (Eigen::Index k = 0; k < v.size(); ++k)
+        array.push_back(v[k]);
+    return array;
+}
+
+/** Kernel name recorded in and required from the config; it encodes the dimension. */
+template <int D> std::string kernel_name() {
+    return D == 2 ? "cubic_spline_2d" : "cubic_spline_3d";
 }
 
 /**
@@ -57,7 +68,8 @@ std::size_t count(double length, double spacing) {
     return static_cast<std::size_t>(std::floor(length / spacing + 1e-9));
 }
 
-/** Parse physical geometry and initial motion; reject unsupported fields per shape. */
+/** Parse physical geometry and initial motion; reject unsupported fields per shape.
+ * Objects are 2D (circle/rectangle) until 3D rigid bodies exist. */
 ObjectConfig parse_object(const Json &j) {
     const auto shape = j.at("shape").get<std::string>();
     const auto motion = j.value("motion", "static");
@@ -78,15 +90,15 @@ ObjectConfig parse_object(const Json &j) {
     object.motion = motion == "static" ? BodyMotion::Static :
                     motion == "kinematic" ? BodyMotion::Kinematic : BodyMotion::Dynamic;
     object.id = j.at("id").get<std::string>();
-    object.position = vector(j.at("position"));
+    object.position = parse_vector<2>(j.at("position"));
     if (object.shape == BodyShape::Circle)
         object.radius = j.at("radius").get<double>();
     else
-        object.size = vector(j.at("size"));
+        object.size = parse_vector<2>(j.at("size"));
     object.density = j.at("density").get<double>();
     object.angle = j.value("angle", 0.0);
     if (j.contains("linear_velocity"))
-        object.linear_velocity = vector(j.at("linear_velocity"));
+        object.linear_velocity = parse_vector<2>(j.at("linear_velocity"));
     object.angular_velocity = j.value("angular_velocity", 0.0);
     return object;
 }
@@ -95,7 +107,7 @@ ObjectConfig parse_object(const Json &j) {
 /**
  * @brief Read a configuration file and delegate semantic validation to parse().
  */
-Config Config::load(const std::filesystem::path &path) {
+template <int D> Config<D> Config<D>::load(const std::filesystem::path &path) {
     std::ifstream in(path);
     if (!in)
         throw std::runtime_error("Cannot open config: " + path.string());
@@ -107,20 +119,34 @@ Config Config::load(const std::filesystem::path &path) {
 /**
  * @brief Resolve optional sections against defaults, then validate the complete scene.
  */
-Config Config::parse(const Json &input) {
-    keys(input, {"scene", "fluid", "sampling", "kernel", "boundaries", "solver", "time", "output", "rigid_contact"});
+template <int D> Config<D> Config<D>::parse(const Json &input) {
+    keys(input, {"dimension", "scene", "fluid", "sampling", "kernel", "boundaries", "solver", "time",
+                 "output", "rigid_contact"});
     Config config;
+
+    // The dimension says which Config<D> may read this file. A missing key means 2D,
+    // so every config written before 3D existed keeps working unchanged.
+    if (input.contains("dimension")) {
+        const auto &dimension = input.at("dimension");
+        if (!dimension.is_number_integer())
+            throw std::runtime_error("dimension must be the integer 2 or 3");
+        if (dimension.get<int>() != D)
+            throw std::runtime_error("Config has dimension " + std::to_string(dimension.get<int>()) +
+                                     " but is read as a " + std::to_string(D) + "D config");
+    } else if (D != 2) {
+        throw std::runtime_error("A config without \"dimension\" is 2D");
+    }
 
     // Scene bounds and initial particle motion.
     if (input.contains("scene")) {
         const auto &section = input.at("scene");
         keys(section, {"tank", "fluid_block", "initial_velocity", "objects"});
         if (section.contains("tank"))
-            config.tank = box(section.at("tank"));
+            config.tank = parse_box<D>(section.at("tank"));
         if (section.contains("fluid_block"))
-            config.block = box(section.at("fluid_block"));
+            config.block = parse_box<D>(section.at("fluid_block"));
         if (section.contains("initial_velocity"))
-            config.initial_velocity = vector(section.at("initial_velocity"));
+            config.initial_velocity = parse_vector<D>(section.at("initial_velocity"));
         // An omitted or empty array preserves the original tank-only scene.
         if (section.contains("objects")) {
             const auto &objects = section.at("objects");
@@ -139,7 +165,7 @@ Config Config::parse(const Json &input) {
         config.slice_depth = section.value("slice_depth", config.slice_depth);
         config.xsph_epsilon = section.value("xsph_epsilon", config.xsph_epsilon);
         if (section.contains("gravity"))
-            config.gravity = vector(section.at("gravity"));
+            config.gravity = parse_vector<D>(section.at("gravity"));
     }
 
     // Particle resolution and an optional count assertion.
@@ -162,8 +188,9 @@ Config Config::parse(const Json &input) {
     if (input.contains("kernel")) {
         const auto &section = input.at("kernel");
         keys(section, {"type", "support_radius"});
-        if (section.value("type", "cubic_spline_2d") != "cubic_spline_2d")
-            throw std::runtime_error("Only cubic_spline_2d is implemented");
+        if (section.value("type", kernel_name<D>()) != kernel_name<D>())
+            throw std::runtime_error("kernel.type must be " + kernel_name<D>() + " in a " +
+                                     std::to_string(D) + "D config");
         config.support_radius = section.value("support_radius", config.support_radius);
     }
 
@@ -256,27 +283,31 @@ Config Config::parse(const Json &input) {
 }
 
 /**
- * @brief Count initial fluid columns without extending beyond the configured block.
+ * @brief Count initial fluid cells along one axis without extending beyond the block.
+ * Axis 0 = x (former nx()), 1 = y (former ny()), 2 = z.
  */
-std::size_t Config::nx() const {
-    return count(block.max.x() - block.min.x(), spacing);
+template <int D> std::size_t Config<D>::cell_count(int axis) const {
+    return count(block.max[axis] - block.min[axis], spacing);
 }
 
 /**
- * @brief Count initial fluid rows without extending beyond the configured block.
+ * @brief Candidate lattice size: nx*ny in 2D, nx*ny*nz in 3D.
  */
-std::size_t Config::ny() const {
-    return count(block.max.y() - block.min.y(), spacing);
+template <int D> std::size_t Config<D>::lattice_size() const {
+    std::size_t size = 1;
+    for (int axis = 0; axis < D; ++axis)
+        size *= cell_count(axis);
+    return size;
 }
 
-std::size_t Config::particle_count() const {
+template <int D> std::size_t Config<D>::particle_count() const {
     return initial_fluid_count(*this);
 }
 
 /**
  * @brief Check geometry and numerical assumptions required by the reference solver.
  */
-void Config::validate() const {
+template <int D> void Config<D>::validate() const {
     auto require = [](bool condition, const char *message) {
         if (!condition)
             throw std::runtime_error(message);
@@ -310,6 +341,7 @@ void Config::validate() const {
             "Boundary inward offset must be positive and smaller than kernel support");
 
     // Bound candidate allocations before generating either surface or fluid samples.
+    // This sample budget counts the 2D tank outline; a 3D budget (tank faces) comes later.
     const Vec2 tank_size = tank.max - tank.min;
     double boundary_intervals =
         std::ceil((tank_size.x() + 2.0 * boundary_offset()) / boundary_spacing) +
@@ -319,7 +351,10 @@ void Config::validate() const {
     require((block.max - block.min).maxCoeff() / spacing < 100000 &&
                 (tank.max - tank.min).maxCoeff() / spacing < 100000,
             "Scene too large for this reference implementation");
-    require(nx() > 0 && ny() > 0 && nx() * ny() <= 1000000,
+    bool lattice_nonempty = true;
+    for (int axis = 0; axis < D; ++axis)
+        lattice_nonempty = lattice_nonempty && cell_count(axis) > 0;
+    require(lattice_nonempty && lattice_size() <= 1000000,
             "Fluid lattice is empty or exceeds one million particles");
 
     // Physical geometry is distinct from the inward sample ring. Material density
@@ -419,20 +454,22 @@ void Config::validate() const {
 /**
  * @brief Build a rerunnable JSON description of the resolved configuration.
  */
-Json Config::json() const {
+template <int D> Json Config<D>::json() const {
     Json j = {
+        // Always recorded, also for 2D, so every run states its dimension explicitly.
+        {"dimension", D},
         {"scene",
-         {{"tank", {{"min", array(tank.min)}, {"max", array(tank.max)}}},
-          {"fluid_block", {{"min", array(block.min)}, {"max", array(block.max)}}},
-          {"initial_velocity", array(initial_velocity)}}},
+         {{"tank", {{"min", json_array(tank.min)}, {"max", json_array(tank.max)}}},
+          {"fluid_block", {{"min", json_array(block.min)}, {"max", json_array(block.max)}}},
+          {"initial_velocity", json_array(initial_velocity)}}},
         // Physical material and spatial resolution are recorded independently.
         {"fluid",
          {{"rest_density", rest_density},
           {"slice_depth", slice_depth},
-          {"gravity", array(gravity)},
+          {"gravity", json_array(gravity)},
           {"xsph_epsilon", xsph_epsilon}}},
         {"sampling", {{"particle_spacing", spacing}, {"expected_particle_count", particle_count()}}},
-        {"kernel", {{"type", "cubic_spline_2d"}, {"support_radius", support_radius}}},
+        {"kernel", {{"type", kernel_name<D>()}, {"support_radius", support_radius}}},
         {"boundaries", {{"sample_spacing", boundary_spacing},
                         {"inward_offset_ratio", boundary_offset_ratio}}},
         // Preserve the exact projection controls, including the divergence ablation.
@@ -470,16 +507,20 @@ Json Config::json() const {
                 {"id", object.id},
                 {"shape", object.shape == BodyShape::Circle ? "circle" : "rectangle"},
                 {"motion", motion_name(object.motion)},
-                {"position", array(object.position)}, {"density", object.density},
-                {"angle", object.angle}, {"linear_velocity", array(object.linear_velocity)},
+                {"position", json_array(object.position)}, {"density", object.density},
+                {"angle", object.angle}, {"linear_velocity", json_array(object.linear_velocity)},
                 {"angular_velocity", object.angular_velocity}};
             if (object.shape == BodyShape::Circle)
                 definition["radius"] = object.radius;
             else
-                definition["size"] = array(object.size);
+                definition["size"] = json_array(object.size);
             j["scene"]["objects"].push_back(definition);
         }
     }
     return j;
 }
+
+// Explicit instantiation. Only D = 2 for now: objects, the initial fluid sampling
+// (particle_count) and the boundary sample budget in validate() are still 2D.
+template struct Config<2>;
 } // namespace apple

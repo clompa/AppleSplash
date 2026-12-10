@@ -13,8 +13,8 @@ void check(bool condition, const char *message) {
 void near(double actual, double expected, const char *message) {
     check(std::abs(actual-expected) < 1e-12, message);
 }
-Config scene() {
-    Config c;
+Config<2> scene() {
+    Config<2> c;
     c.spacing = c.boundary_spacing = 0.025;
     c.support_radius = 0.1;
     c.block = {{0.45, 0.45}, {0.5, 0.5}};
@@ -27,13 +27,13 @@ Config scene() {
 
 void config_test() {
     auto j = scene().json();
-    check(!Config::parse(j).divergence_correction, "disabled setting round trips");
+    check(!Config<2>::parse(j).divergence_correction, "disabled setting round trips");
     j["solver"].erase("divergence_correction");
-    check(Config::parse(j).divergence_correction, "missing flag preserves full DFSPH");
+    check(Config<2>::parse(j).divergence_correction, "missing flag preserves full DFSPH");
     j["solver"]["divergence_correction"] = 0;
     bool rejected = false;
     try {
-        Config::parse(j);
+        Config<2>::parse(j);
     } catch (const std::exception &) {
         rejected = true;
     }

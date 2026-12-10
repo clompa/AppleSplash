@@ -3,7 +3,7 @@
 #include <memory>
 
 namespace apple {
-struct Config;
+template <int D> struct Config;
 
 /** Solid mechanics adapter: Bullet owns physical pose and velocity.
  * Fluid code exchanges only our 2D snapshots and pressure impulse ledgers.
@@ -11,7 +11,7 @@ struct Config;
  */
 class BulletRigidWorld {
   public:
-    BulletRigidWorld(const Config &config, const std::vector<RigidBody2D> &initial);
+    BulletRigidWorld(const Config<2> &config, const std::vector<RigidBody2D> &initial);
     ~BulletRigidWorld();
     BulletRigidWorld(const BulletRigidWorld &) = delete;
     BulletRigidWorld &operator=(const BulletRigidWorld &) = delete;

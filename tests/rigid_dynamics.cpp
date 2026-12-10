@@ -18,10 +18,10 @@ void near(double value, double reference, const char *message) {
     check(std::abs(value-reference) < 5e-10*std::max(1.0, std::abs(reference)), message);
 }
 
-Config scene(BodyShape shape) {
+Config<2> scene(BodyShape shape) {
     // Small, well-resolved body far from tank contacts. Wet fixtures surround it;
     // dry fixtures below replace only the fluid block, preserving the same body.
-    Config c;
+    Config<2> c;
     c.tank = {{0, 0}, {1, 1}};
     c.block = {{0.3, 0.3}, {0.7, 0.7}};
     c.spacing = c.boundary_spacing = 0.02;
@@ -51,7 +51,7 @@ Config scene(BodyShape shape) {
 
 void properties_and_impulses(BodyShape shape) {
     auto c = scene(shape);
-    check(Config::parse(c.json()).json() == c.json(), "dynamic configuration round trip");
+    check(Config<2>::parse(c.json()).json() == c.json(), "dynamic configuration round trip");
     const SceneBoundaries boundaries(c);
     auto body = boundaries.bodies()[1];
     const auto &object = c.objects[0];
@@ -153,8 +153,8 @@ void fresh_end_fields(const Simulation &sim) {
     for (std::size_t i = 0; i < p.position.size(); ++i) {
         double density = 0, rate = 0;
         for (std::size_t j = 0; j < p.position.size(); ++j) {
-            density += c.area()*kernel.value((p.position[i]-p.position[j]).norm());
-            rate += c.area()*(p.velocity[i]-p.velocity[j]).dot(kernel.gradient(p.position[i]-p.position[j]));
+            density += c.particle_volume()*kernel.value((p.position[i]-p.position[j]).norm());
+            rate += c.particle_volume()*(p.velocity[i]-p.velocity[j]).dot(kernel.gradient(p.position[i]-p.position[j]));
         }
         for (std::size_t b = 0; b < boundary.position.size(); ++b) {
             density += boundary.volume[b]*kernel.value((p.position[i]-boundary.position[b]).norm());

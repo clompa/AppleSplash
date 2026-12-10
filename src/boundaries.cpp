@@ -9,7 +9,7 @@
 #include <cmath>
 
 namespace apple {
-SceneBoundaries::SceneBoundaries(const Config &config)
+SceneBoundaries::SceneBoundaries(const Config<2> &config)
     : support_radius_(config.support_radius) {
     // The tank is one static body anchored at the physical lower-left corner.
     RigidBody2D tank;
@@ -96,7 +96,7 @@ void SceneBoundaries::set_time(double time) {
     if (moving) normalize_samples();
 }
 
-TankBoundaries::TankBoundaries(const Config &config)
+TankBoundaries::TankBoundaries(const Config<2> &config)
     : tank_(config.tank), spacing_(config.spacing), mass_(config.mass()) {}
 
 bool SceneBoundaries::predict_dynamics(const Vec2 &gravity, double dt) {

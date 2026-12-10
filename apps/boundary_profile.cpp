@@ -25,14 +25,14 @@ double contribution(const Positions2 &points, const std::vector<double> &weights
  */
 class StraightWall {
   public:
-    explicit StraightWall(const Config &c) : kernel(c.support_radius) {
+    explicit StraightWall(const Config<2> &c) : kernel(c.support_radius) {
         // Three supports of padding isolate the probe from artificial end effects,
         // including the normalization neighborhoods of contributing wall samples.
         const int columns = static_cast<int>(std::ceil(3 * c.support_radius / c.spacing));
         for (int x = -columns; x <= columns; ++x)
             for (int y = 0; y <= columns; ++y)
                 fluid.emplace_back(x * c.spacing, y * c.spacing);
-        area.assign(fluid.size(), c.area());
+        area.assign(fluid.size(), c.particle_volume());
         const int wall_columns =
             static_cast<int>(std::ceil(3 * c.support_radius / c.boundary_spacing));
         for (int x = -wall_columns; x <= wall_columns; ++x)
@@ -72,7 +72,7 @@ class StraightWall {
     std::vector<double> area, volume;
 };
 
-Json measure_layout(Config c, const StraightWall &flat, const std::string &name) {
+Json measure_layout(Config<2> c, const StraightWall &flat, const std::string &name) {
     Simulation sim(c);
     const auto &s = sim.particles().density_ratio;
     const auto &x = sim.particles().position;
@@ -81,7 +81,7 @@ Json measure_layout(Config c, const StraightWall &flat, const std::string &name)
 
     // The actual tank's first particle measures the bottom corner. Split the
     // production density sum independently and verify that the diagnostic agrees.
-    const double corner_fluid = contribution(x, std::vector<double>(x.size(), c.area()),
+    const double corner_fluid = contribution(x, std::vector<double>(x.size(), c.particle_volume()),
                                              x.front(), kernel);
     const double corner_boundary = contribution(boundary.position, boundary.volume,
                                                 x.front(), kernel);
@@ -102,14 +102,14 @@ Json measure_layout(Config c, const StraightWall &flat, const std::string &name)
             {"tank_max_compression", std::max(*std::max_element(s.begin(), s.end()) - 1, 0.0)}};
 }
 
-double corner_matching_offset(Config c) {
+double corner_matching_offset(Config<2> c) {
     // The first corner particle stays at half a fluid spacing from each physical
     // wall. Only the shared offset changes; recompute volumes for each new geometry.
     // This is a diagnostic fit, not a new boundary formula or production setting.
     Simulation initial(c);
     const auto &fluid = initial.particles().position;
     const CubicSpline2D kernel(c.support_radius);
-    const double fluid_part = contribution(fluid, std::vector<double>(fluid.size(), c.area()),
+    const double fluid_part = contribution(fluid, std::vector<double>(fluid.size(), c.particle_volume()),
                                             fluid.front(), kernel);
     auto density = [&](double offset) {
         c.boundary_offset_ratio = offset / c.spacing;
@@ -140,7 +140,7 @@ int main(int argc, char **argv) {
         return 2;
     }
     try {
-        Config c = Config::load(argv[1]);
+        Config<2> c = Config<2>::load(argv[1]);
         // This measurement assumes the initial fluid touches both lower walls and
         // extends beyond the kernel, so free surfaces cannot contaminate the corner.
         if ((c.block.min - c.tank.min).norm() > 1e-12 ||
@@ -163,7 +163,7 @@ int main(int argc, char **argv) {
                  {"current", c.boundary_offset_ratio}, {"offset_1dx", 1.0},
                  {"offset_1.5dx", 1.5}, {"flat_matched", matching_offset/c.spacing},
                  {"corner_matched", corner_offset/c.spacing}}) {
-            Config trial = c;
+            Config<2> trial = c;
             trial.boundary_offset_ratio = entry.second;
             trial.validate();
             layouts.push_back(measure_layout(trial, flat, entry.first));

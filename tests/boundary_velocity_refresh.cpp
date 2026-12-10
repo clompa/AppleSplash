@@ -9,7 +9,7 @@ void check(bool condition, const char *message) {
 }
 
 void compare_refresh(BodyShape shape) {
-    Config config;
+    Config<2> config;
     config.tank = {{0, 0}, {1, 1}};
     config.block = {{0.1, 0.1}, {0.5, 0.5}};
     ObjectConfig object;

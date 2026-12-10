@@ -5,7 +5,7 @@
 #include <stdexcept>
 namespace apple {
 template <int D>
-double choose_timestep(const Config &config, const Particles<D> &particles, double time,
+double choose_timestep(const Config<D> &config, const Particles<D> &particles, double time,
                        double previous_dt, std::size_t step_count,
                        const std::vector<RigidBody2D> &bodies) {
     double dt = config.initial_dt;
@@ -53,7 +53,7 @@ double choose_timestep(const Config &config, const Particles<D> &particles, doub
 }
 
 // Explicit instantiation of the function template for D = 2.
-template double choose_timestep<2>(const Config &, const Particles<2> &, double, double,
+template double choose_timestep<2>(const Config<2> &, const Particles<2> &, double, double,
                                    std::size_t, const std::vector<RigidBody2D> &);
 
 } // namespace apple

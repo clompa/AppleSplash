@@ -14,8 +14,8 @@ void check(bool condition, const char *message) {
         throw std::runtime_error(message);
 }
 
-Config circle_scene() {
-    Config c;
+Config<2> circle_scene() {
+    Config<2> c;
     c.objects.push_back({"obstacle", {0.25, 0.30}, 0.08, 600.0, 0.37});
     c.validate();
     return c;
@@ -23,7 +23,7 @@ Config circle_scene() {
 
 void rejects(const Json &j) {
     try {
-        Config::parse(j);
+        Config<2>::parse(j);
     } catch (const std::exception &) {
         return;
     }
@@ -31,19 +31,19 @@ void rejects(const Json &j) {
 }
 
 void configuration_checks() {
-    const Config c = circle_scene();
+    const Config<2> c = circle_scene();
     const auto resolved = c.json();
-    check(Config::parse(resolved).json() == resolved, "object configuration round trip");
+    check(Config<2>::parse(resolved).json() == resolved, "object configuration round trip");
 
     // Missing/empty definitions are equivalent; default pose rates are explicit
     // on serialization, while unsupported requested behavior must fail clearly.
-    auto empty = Config{}.json();
+    auto empty = Config<2>{}.json();
     empty["scene"]["objects"] = Json::array();
-    check(Config::parse(empty).json() == Config{}.json(), "empty objects preserve defaults");
+    check(Config<2>::parse(empty).json() == Config<2>{}.json(), "empty objects preserve defaults");
     auto defaults = resolved;
     for (const auto *field : {"angle", "linear_velocity", "angular_velocity", "motion"})
         defaults["scene"]["objects"][0].erase(field);
-    check(Config::parse(defaults).objects[0].angle == 0.0, "optional pose defaults");
+    check(Config<2>::parse(defaults).objects[0].angle == 0.0, "optional pose defaults");
 
     // Each mutation isolates a schema or semantic error from an otherwise valid input.
     auto invalid_object = [&](const char *field, Json value) {
@@ -72,11 +72,11 @@ void configuration_checks() {
     invalid_object("position", Json::array({0.01, 0.3}));
     invalid_object("position", Json::array({-0.05, 1.05})); // Overlaps the upper-left endpoint.
     invalid = resolved;
-    invalid["sampling"]["expected_particle_count"] = c.nx() * c.ny();
+    invalid["sampling"]["expected_particle_count"] = c.lattice_size();
     rejects(invalid);
 
     // Programmatic configs can contain NaN/Inf, unlike standard JSON text.
-    Config nonfinite = c;
+    Config<2> nonfinite = c;
     nonfinite.objects[0].angle = std::numeric_limits<double>::infinity();
     bool rejected = false;
     try { nonfinite.validate(); } catch (const std::exception &) { rejected = true; }
@@ -87,7 +87,7 @@ void placement_and_count_checks() {
     const auto c = circle_scene();
     const Simulation sim(c);
     const auto &points = sim.particles().position;
-    check(points.size() == c.particle_count() && points.size() < c.nx() * c.ny(),
+    check(points.size() == c.particle_count() && points.size() < c.lattice_size(),
           "actual count excludes occupied cells");
     check(c.json()["sampling"]["expected_particle_count"] == points.size(), "resolved actual count");
     check(sample_initial_fluid(c) == points, "one generation/counting convention");
@@ -97,11 +97,11 @@ void placement_and_count_checks() {
 
     // Above the open rim is valid. Exclusion must not change the requested block,
     // introduce holes elsewhere, or treat the tank as a closed rectangular box.
-    Config above = c;
+    Config<2> above = c;
     above.objects[0].position = {0.25, 1.2};
     above.validate();
-    check(above.particle_count() == above.nx() * above.ny(), "dry object excludes no fluid");
-    Config full = c;
+    check(above.particle_count() == above.lattice_size(), "dry object excludes no fluid");
+    Config<2> full = c;
     full.block = {{0.24, 0.29}, {0.26, 0.31}};
     bool rejected = false;
     try { full.validate(); } catch (const std::exception &) { rejected = true; }
@@ -143,7 +143,7 @@ void samples_and_weights_checks() {
 
     // Move the circle close to the floor. An independent all-pairs reference must
     // include BOTH owners, not normalize each body separately near another wall.
-    Config near_wall = c;
+    Config<2> near_wall = c;
     near_wall.objects[0].position.y() = 0.081;
     const SceneBoundaries combined(near_wall);
     const auto &all = combined.samples();
@@ -155,7 +155,7 @@ void samples_and_weights_checks() {
         check(std::isfinite(all.volume[b]) && all.volume[b] > 0, "finite positive V_b");
         check(std::abs(all.volume[b] * sum - 1.0) < 1e-12, "combined Akinci normalization");
     }
-    Config heavier = c;
+    Config<2> heavier = c;
     heavier.objects[0].density *= 3;
     check(SceneBoundaries(heavier).samples().volume == samples.volume,
           "physical material density does not change boundary weights");

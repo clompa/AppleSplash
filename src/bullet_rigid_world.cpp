@@ -61,7 +61,7 @@ struct BulletRigidWorld::Impl {
     std::vector<btRigidBody *> scene_bodies;
 
     /** Assemble the CPU rigid world and its planar collision dispatch. */
-    Impl(const Config &config, const std::vector<RigidBody2D> &bodies)
+    Impl(const Config<2> &config, const std::vector<RigidBody2D> &bodies)
         : settings(config.rigid_contact), spacing(config.spacing),
           margin(rigid_collision_margin(settings, spacing)),
           thickness(rigid_wall_thickness(settings, spacing)), gravity(config.gravity),
@@ -266,7 +266,7 @@ struct BulletRigidWorld::Impl {
     }
 };
 
-BulletRigidWorld::BulletRigidWorld(const Config &config, const std::vector<RigidBody2D> &initial)
+BulletRigidWorld::BulletRigidWorld(const Config<2> &config, const std::vector<RigidBody2D> &initial)
     : impl_(std::make_unique<Impl>(config, initial)) {}
 BulletRigidWorld::~BulletRigidWorld() = default;
 std::vector<RigidBody2D> BulletRigidWorld::snapshot() const { return impl_->state; }

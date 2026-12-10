@@ -7,7 +7,7 @@
 #include <memory>
 
 namespace apple {
-struct Config;
+template <int D> struct Config;
 class BulletRigidWorld;
 /** Shared sample data, indexed by stable sample ID; all arrays have equal size.
  * Body-local positions remain fixed on a rigid body. World positions/velocities
@@ -28,7 +28,7 @@ struct BoundarySamples {
  */
 class SceneBoundaries {
   public:
-    explicit SceneBoundaries(const Config &config);
+    explicit SceneBoundaries(const Config<2> &config);
     ~SceneBoundaries();
     const BoundarySamples &samples() const { return samples_; }
     const std::vector<RigidBody2D> &bodies() const { return bodies_; }
@@ -59,7 +59,7 @@ class SceneBoundaries {
  */
 class TankBoundaries {
   public:
-    explicit TankBoundaries(const Config &config);
+    explicit TankBoundaries(const Config<2> &config);
     void reset_contacts(std::size_t particle_count);
     /** Restrict swept crossings before advection, or inward velocity at contact afterward. */
     void constrain_velocity(Particles<2> &particles, double dt, bool before_advection,

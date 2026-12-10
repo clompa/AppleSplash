@@ -15,9 +15,9 @@ void check(bool condition, const char *message) {
         throw std::runtime_error(message);
 }
 
-Config scene(BodyShape shape = BodyShape::Rectangle) {
+Config<2> scene(BodyShape shape = BodyShape::Rectangle) {
     // A well-resolved body immersed in a small lattice keeps independent sums cheap.
-    Config c;
+    Config<2> c;
     c.tank = {{0, 0}, {1.2, 1}};
     c.block = {{0.4, 0.4}, {0.7, 0.7}};
     c.gravity = Vec2::Zero();
@@ -40,9 +40,9 @@ Config scene(BodyShape shape = BodyShape::Rectangle) {
 
 void configuration_and_geometry() {
     auto c = scene();
-    check(Config::parse(c.json()).json() == c.json(), "rectangle round trip");
+    check(Config<2>::parse(c.json()).json() == c.json(), "rectangle round trip");
     auto rejects = [](Json input) {
-        try { Config::parse(input); } catch (const std::exception &) { return; }
+        try { Config<2>::parse(input); } catch (const std::exception &) { return; }
         throw std::runtime_error("invalid object accepted");
     };
     auto bad = c.json();
@@ -133,13 +133,13 @@ void kinematics_and_normalization() {
     check(tank_changed, "nearby object updates tank weights too");
 }
 
-std::vector<double> reference_density(const Config &c, const Positions2 &fluid, const BoundarySamples &boundary) {
+std::vector<double> reference_density(const Config<2> &c, const Positions2 &fluid, const BoundarySamples &boundary) {
     CubicSpline2D kernel(c.support_radius);
     std::vector<double> result(fluid.size(), 0.0);
     // All-pairs reference: no production neighbor lists, no cached gradients.
     for (std::size_t i = 0; i < fluid.size(); ++i) {
         for (const auto &point : fluid)
-            result[i] += c.area() * kernel.value((fluid[i]-point).norm());
+            result[i] += c.particle_volume() * kernel.value((fluid[i]-point).norm());
         for (std::size_t b = 0; b < boundary.position.size(); ++b)
             result[i] += boundary.volume[b] * kernel.value((fluid[i]-boundary.position[b]).norm());
     }

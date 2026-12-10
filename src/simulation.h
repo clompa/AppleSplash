@@ -13,7 +13,7 @@ class Simulation {
     /**
      * @brief Validate parameters, sample the initial scene, and prepare SPH geometry.
      */
-    explicit Simulation(const Config &config);
+    explicit Simulation(const Config<2> &config);
 
     /**
      * @brief Advance one timestep, updating particle state and step statistics.
@@ -58,7 +58,7 @@ class Simulation {
     /**
      * @brief Read the scene and solver parameters.
      */
-    const Config &config() const {
+    const Config<2> &config() const {
         return config_;
     }
 
@@ -132,7 +132,7 @@ class Simulation {
     bool finished() const;
 
   private:
-    Config config_;
+    Config<2> config_;
     Particles<2> particles_;
     SceneBoundaries boundaries_;
     TankBoundaries walls_;

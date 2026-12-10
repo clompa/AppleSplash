@@ -15,7 +15,7 @@ namespace apple {
  */
 template <int D> class SphOperators {
   public:
-    explicit SphOperators(const Config &config, const BoundarySamples &boundaries);
+    explicit SphOperators(const Config<D> &config, const BoundarySamples &boundaries);
     void rebuild(Particles<D> &particles, const BoundarySamples &boundaries);
     /** Refresh prescribed velocities without rebuilding position-dependent data.
      * Fluid/boundary positions, sample identities and boundary weights must be

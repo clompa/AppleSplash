@@ -7,12 +7,12 @@
 
 namespace apple {
 namespace {
-Config validated(Config config) {
+Config<2> validated(Config<2> config) {
     config.validate();
     return config;
 }
 } // namespace
-Simulation::Simulation(const Config &config)
+Simulation::Simulation(const Config<2> &config)
     : config_(validated(config)), boundaries_(config_), walls_(config_),
       operators_(config_, boundaries_.samples()),
       previous_dt_(config.initial_dt),

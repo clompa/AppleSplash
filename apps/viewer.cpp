@@ -142,7 +142,7 @@ int main(int argc, char **argv) {
         bool recorded_surface_samples = false;
         auto load_config = [&]() {
             if (!replay)
-                return apple::Config::load(input);
+                return apple::Config<2>::load(input);
             std::ifstream stream(input / "config.json");
             if (!stream)
                 throw std::runtime_error("Cannot open replay config");
@@ -160,7 +160,7 @@ int main(int argc, char **argv) {
                 boundary["sample_spacing"] = boundary.at("sample_spacing_ratio").get<double>() * spacing;
                 boundary.erase("sample_spacing_ratio");
             }
-            return apple::Config::parse(saved);
+            return apple::Config<2>::parse(saved);
         };
         const auto c = load_config();
         auto sim = std::make_unique<apple::Simulation>(c);

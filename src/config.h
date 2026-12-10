@@ -12,16 +12,21 @@ namespace apple {
 using Json = nlohmann::json;
 
 /**
- * @brief SI-unit scene, sampling, solver, time, and output parameters.
- * JSON may override defaults; validate() checks cross-field consistency. Particle area
- * and mass are derived from spacing and the configured out-of-plane slice depth.
+ * @brief SI-unit scene, sampling, solver, time, and output parameters for dimension D.
+ * JSON may override defaults; validate() checks cross-field consistency. Particle rest
+ * volume (spacing^D) and mass are derived from spacing; in 2D the mass also includes
+ * the configured out-of-plane slice depth.
+ * The JSON key "dimension" (default 2) must equal D.
+ * Only Config<2> is compiled for now. Still 2D-only and to be decided for 3D later:
+ * default tank/block (zero in 3D, i.e. required), slice_depth (2D concept), objects
+ * (2D circle/rectangle), and the boundary sample budget in validate().
  */
-struct Config {
+template <int D> struct Config {
 
     // Scene geometry and material properties.
-    Box2 tank{{0.0, 0.0}, {2.0, 1.0}}, block{{0.0, 0.0}, {0.5, 0.6}};
-    Vec2 initial_velocity{0.0, 0.0}, gravity{0.0, -9.81};
-    std::vector<ObjectConfig> objects; // One optional circle or rectangle, for now.
+    Box<D> tank = default_tank(), block = default_block();
+    Vec<D> initial_velocity = Vec<D>::Zero(), gravity = default_gravity();
+    std::vector<ObjectConfig> objects; // One optional circle or rectangle, for now (2D).
     RigidContactSettings rigid_contact; // Object-tank only; no fluid-object fallback.
 
     // Sampling resolution and kernel support; support is distinct from particle spacing.
@@ -71,35 +76,65 @@ struct Config {
     void validate() const;
 
     /**
-     * @brief Serialize resolved parameters, including the derived particle-count assertion.
+     * @brief Serialize resolved parameters, including "dimension" and the derived
+     * particle-count assertion.
      */
     Json json() const;
 
     /**
-     * @brief Return the number of complete initial fluid cells along x.
+     * @brief Number of complete initial fluid cells along one axis (0 = x, 1 = y, 2 = z).
      */
-    std::size_t nx() const;
+    std::size_t cell_count(int axis) const;
 
     /**
-     * @brief Return the number of complete initial fluid cells along y.
+     * @brief Candidate lattice cells before object exclusion: product of all cell counts.
      */
-    std::size_t ny() const;
+    std::size_t lattice_size() const;
 
-    /** Actual initial fluid count after object exclusion, not the candidate nx()*ny(). */
+    /** Actual initial fluid count after object exclusion, not the candidate lattice_size(). */
     std::size_t particle_count() const;
 
     /**
-     * @brief Return represented rest area per fluid particle [m^2].
+     * @brief Rest volume per fluid particle, spacing^D [m^D]: an area in 2D, a volume in 3D.
      */
-    double area() const {
-        return spacing * spacing;
+    double particle_volume() const {
+        if constexpr (D == 2)
+            return spacing * spacing;
+        else
+            return spacing * spacing * spacing;
     }
 
     /**
-     * @brief Return particle mass [kg] for the configured rest density and slice depth.
+     * @brief Particle mass [kg]: rho0 * spacing² * slice_depth in 2D, rho0 * spacing³ in 3D.
      */
     double mass() const {
-        return rest_density * area() * slice_depth;
+        if constexpr (D == 2)
+            return rest_density * particle_volume() * slice_depth;
+        else
+            return rest_density * particle_volume();
+    }
+
+  private:
+    /** 2D defaults are the historical ones. 3D has no default scene: a zero box
+     * fails validation, so tank and fluid block must be given explicitly. */
+    static Box<D> default_tank() {
+        if constexpr (D == 2)
+            return {{0.0, 0.0}, {2.0, 1.0}};
+        else
+            return {};
+    }
+    static Box<D> default_block() {
+        if constexpr (D == 2)
+            return {{0.0, 0.0}, {0.5, 0.6}};
+        else
+            return {};
+    }
+    /** Gravity along -y ("y up") in both dimensions. Set the component explicitly:
+     * -9.81 * Vec<D>::Unit(1) would turn the zero x component into -0.0. */
+    static Vec<D> default_gravity() {
+        Vec<D> g = Vec<D>::Zero();
+        g[1] = -9.81;
+        return g;
     }
 };
 } // namespace apple

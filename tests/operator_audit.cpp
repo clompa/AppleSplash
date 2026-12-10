@@ -22,7 +22,7 @@ Eigen::VectorXd flatten(const Positions2 &vectors) {
 
 void audit(bool corner, double boundary_spacing, double depth, bool with_circle = false,
            BodyShape shape = BodyShape::Circle) {
-    Config c;
+    Config<2> c;
     c.spacing = 0.025;
     c.boundary_spacing = boundary_spacing;
     c.slice_depth = depth;
@@ -60,7 +60,7 @@ void audit(bool corner, double boundary_spacing, double depth, bool with_circle 
         for (Eigen::Index i = 0; i < n; ++i) {
             s[i] = 0.0;
             for (Eigen::Index j = 0; j < n; ++j)
-                s[i] += c.area() * kernel.value((points[i]-points[j]).norm());
+                s[i] += c.particle_volume() * kernel.value((points[i]-points[j]).norm());
             for (std::size_t b = 0; b < boundary.position.size(); ++b)
                 s[i] += boundary.volume[b] * kernel.value((points[i]-boundary.position[b]).norm());
         }

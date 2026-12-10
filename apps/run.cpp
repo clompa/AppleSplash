@@ -14,7 +14,7 @@ int main(int argc, char **argv) {
     std::unique_ptr<apple::Recorder> recorder;
     try {
         // Load and initialize before creating the new output directory.
-        sim = std::make_unique<apple::Simulation>(apple::Config::load(argv[1]));
+        sim = std::make_unique<apple::Simulation>(apple::Config<2>::load(argv[1]));
         recorder = std::make_unique<apple::Recorder>(argv[2], *sim);
         recorder->record(*sim);
 

@@ -15,8 +15,8 @@ void near(double actual, double expected, double tolerance, const char *message)
         std::cerr << message << ": actual=" << actual << " expected=" << expected << '\n';
     check(std::abs(actual - expected) <= tolerance * std::max(1.0, std::abs(expected)), message);
 }
-Config scene() {
-    Config c;
+Config<2> scene() {
+    Config<2> c;
     c.spacing = 0.025;
     c.boundary_spacing = 0.025;
     c.support_radius = 0.1;
@@ -31,7 +31,7 @@ Config scene() {
 /** Independent literal Eq. 6/8 and Algorithms 2/3 using per-depth masses.
  * No production density/rate/factor/correction helper constructs the expectation.
  */
-Positions2 paper_iteration(const Config &c, const Particles<2> &p, double dt, bool density,
+Positions2 paper_iteration(const Config<2> &c, const Particles<2> &p, double dt, bool density,
                           std::vector<double> *stiffness = nullptr,
                           const BoundarySamples *boundary = nullptr) {
     const std::size_t n = p.position.size();
@@ -104,7 +104,7 @@ void literal_paper_test() {
     }
 }
 
-TankBoundaries distant_contact_segments(Config c, std::size_t count) {
+TankBoundaries distant_contact_segments(Config<2> c, std::size_t count) {
     // The solver currently requires a tank-contact object. Put its finite segments
     // far outside the fixture, while the SPH geometry retains the REAL nearby
     // Akinci walls. This isolates pressure without adding a test-only solver mode.
@@ -219,7 +219,7 @@ void sparse_and_singular_test() {
     p.velocity = {{1, 0}, {-1, 0}};
     geometry.rebuild(p, empty);
     const Vec2 g =
-        c.area() * CubicSpline2D(c.support_radius).gradient(p.position[0] - p.position[1]);
+        c.particle_volume() * CubicSpline2D(c.support_radius).gradient(p.position[0] - p.position[1]);
     const double D = 2 * g.squaredNorm();
     check(D > 0 && D < 1e-6 / (c.rest_density * c.rest_density),
           "weak pair exercises denominator floor");
@@ -399,16 +399,16 @@ void changing_support_warm_test() {
 void migration_test() {
     auto j = scene().json();
     j["solver"]["min_divergence_neighbors"] = 0;
-    Config::parse(j);
+    Config<2>::parse(j);
     j["solver"]["min_divergence_neighbors"] = 6;
     bool rejected = false;
     try {
-        Config::parse(j);
+        Config<2>::parse(j);
     } catch (const std::exception &e) {
         rejected = std::string(e.what()).find("retired") != std::string::npos;
     }
     check(rejected, "nonzero retired cutoff produces migration message");
-    check(Config::parse(scene().json()).warm_start == false, "cold-start setting round trips");
+    check(Config<2>::parse(scene().json()).warm_start == false, "cold-start setting round trips");
 }
 } // namespace
 int main() {

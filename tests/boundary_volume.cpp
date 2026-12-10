@@ -86,7 +86,7 @@ void sampling_density_test() {
 }
 
 void material_independence_test() {
-    Config c;
+    Config<2> c;
     const SceneBoundaries original(c);
     c.rest_density *= 2.0;
     c.slice_depth *= 3.0;
@@ -106,14 +106,14 @@ void initial_density_report(const char *path) {
     // Keep the fluid lattice, kernel and wall offset fixed; vary only boundary
     // resolution. Measure startup support rather than asserting s=1 at a wall.
     for (double spacing : {0.01, 0.008, 0.005, 0.0025}) {
-        Config c;
+        Config<2> c;
         c.boundary_spacing = spacing;
         Simulation sim(c);
         const auto &v = sim.boundaries().volume;
         const auto &s = sim.particles().density_ratio;
         const auto bounds = std::minmax_element(v.begin(), v.end());
         out << spacing << ',' << v.size() << ',' << *bounds.first << ',' << *bounds.second
-            << ',' << s[0] << ',' << s[25] << ',' << s[25 + c.nx()*25]
+            << ',' << s[0] << ',' << s[25] << ',' << s[25 + c.cell_count(0)*25]
             << ',' << *std::max_element(s.begin(), s.end()) << '\n';
     }
 }

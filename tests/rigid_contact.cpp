@@ -17,8 +17,8 @@ void near(double a, double b, const char *message) {
 const Box2 tank{{0, 0}, {1, 1}};
 
 /** A dry Bullet fixture isolates engine mechanics from all SPH operators. */
-Config dry_config() {
-    Config c;
+Config<2> dry_config() {
+    Config<2> c;
     c.tank = tank;
     c.gravity = Vec2::Zero();
     c.spacing = 0.02;
@@ -130,17 +130,17 @@ void rotation_and_open_top() {
 void configuration_and_limits() {
     auto c = dry_config();
     auto j = c.json();
-    check(Config::parse(j).json() == j, "Bullet contact configuration round trip");
+    check(Config<2>::parse(j).json() == j, "Bullet contact configuration round trip");
     j["rigid_contact"]["max_substeps"] = 12;
-    check(Config::parse(j).rigid_contact.max_substeps == 12, "solid substep budget");
+    check(Config<2>::parse(j).rigid_contact.max_substeps == 12, "solid substep budget");
     bool rejected = false;
     auto obsolete = j;
     obsolete["rigid_contact"]["max_ccd_iterations"] = 12;
-    try { Config::parse(obsolete); } catch (const std::exception &) { rejected = true; }
+    try { Config<2>::parse(obsolete); } catch (const std::exception &) { rejected = true; }
     check(rejected, "obsolete rigid solver settings rejected");
     rejected = false;
     j["rigid_contact"]["collision_margin"] = 0.1;
-    try { Config::parse(j); } catch (const std::exception &) { rejected = true; }
+    try { Config<2>::parse(j); } catch (const std::exception &) { rejected = true; }
     check(rejected, "oversized contact margin rejected");
 
     c.rigid_contact.max_substeps = 1;
@@ -164,7 +164,7 @@ void configuration_and_limits() {
 }
 
 void contact_records_and_containment() {
-    Config c;
+    Config<2> c;
     c.tank = tank;
     c.block = {{0.05, 0.05}, {0.09, 0.09}};
     c.spacing = c.boundary_spacing = 0.02;

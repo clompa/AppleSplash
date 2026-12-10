@@ -17,19 +17,19 @@ void near(double actual, double expected, const char *message) {
 void rejects(const Json &input, const char *message) {
     bool rejected = false;
     try {
-        Config::parse(input);
+        Config<2>::parse(input);
     } catch (const std::exception &) {
         rejected = true;
     }
     check(rejected, message);
 }
 void config_test() {
-    const auto defaults = Config::parse(Json::object());
+    const auto defaults = Config<2>::parse(Json::object());
     near(defaults.boundary_spacing, 0.01, "default sample spacing");
     near(defaults.boundary_offset(), 1.3 * defaults.spacing, "default inward offset");
     auto j = defaults.json();
     j["boundaries"] = {{"sample_spacing", 0.01875}, {"inward_offset_ratio", 0.3}};
-    const auto c = Config::parse(j);
+    const auto c = Config<2>::parse(j);
     check(c.json() == j, "boundary settings survive resolved config round trip");
     for (const auto *key : {"sample_spacing", "inward_offset_ratio"}) {
         for (double invalid : {0.0, -1.0, 100.0}) {
@@ -49,28 +49,28 @@ void config_test() {
 
     Json independent = {{"sampling", {{"particle_spacing", 0.01}}},
                         {"boundaries", {{"sample_spacing", 0.008}}}};
-    const auto coarse = Config::parse(independent);
+    const auto coarse = Config<2>::parse(independent);
     independent["sampling"]["particle_spacing"] = 0.005;
-    const auto fine = Config::parse(independent);
+    const auto fine = Config<2>::parse(independent);
     near(coarse.boundary_spacing, 0.008, "absolute spacing in metres");
     near(fine.boundary_spacing, coarse.boundary_spacing,
          "fluid refinement does not refine boundary spacing");
     near((fine.tank.max - coarse.tank.max).norm(), 0.0, "tank size is resolution-independent");
     near(fine.boundary_offset(), 1.3 * fine.spacing, "offset retains ratio semantics");
     independent.erase("boundaries");
-    near(Config::parse(independent).boundary_spacing, 0.01,
+    near(Config<2>::parse(independent).boundary_spacing, 0.01,
          "omitted boundary spacing defaults to a fixed distance");
 
     independent = coarse.json();
     independent["boundaries"]["sample_spacing"] = 0.012;
-    const auto changed_boundary = Config::parse(independent);
+    const auto changed_boundary = Config<2>::parse(independent);
     near(changed_boundary.mass(), coarse.mass(), "boundary spacing does not change fluid mass");
-    check(changed_boundary.nx() == coarse.nx() && changed_boundary.ny() == coarse.ny(),
+    check(changed_boundary.cell_count(0) == coarse.cell_count(0) && changed_boundary.cell_count(1) == coarse.cell_count(1),
           "boundary spacing does not change fluid particle count");
 }
 
 void geometry_test(double sample_spacing, double offset_ratio) {
-    Config c;
+    Config<2> c;
     // Noninteger wall lengths and a translated tank exercise endpoints and frames.
     c.tank = {{1.2, -0.7}, {2.23, 0.07}};
     c.block = {{1.2, -0.7}, {1.4, -0.5}};
@@ -129,7 +129,7 @@ int main(int argc, char **argv) {
         geometry_test(0.0375, 1.0);
         // Optional inspectable export of actual sampler output, with default tank dimensions.
         if (argc == 2) {
-            const Config c;
+            const Config<2> c;
             SceneBoundaries walls(c);
             std::ofstream out(argv[1]);
             out.exceptions(std::ios::failbit | std::ios::badbit);

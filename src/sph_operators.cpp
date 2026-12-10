@@ -5,8 +5,8 @@
 
 namespace apple {
 template <int D>
-SphOperators<D>::SphOperators(const Config &config, const BoundarySamples &boundaries)
-    : particle_volume_(config.area()), rest_density_(config.rest_density), mass_(config.mass()),
+SphOperators<D>::SphOperators(const Config<D> &config, const BoundarySamples &boundaries)
+    : particle_volume_(config.particle_volume()), rest_density_(config.rest_density), mass_(config.mass()),
       kernel_(config.support_radius),
       fluid_grid_(config.support_radius), boundary_grid_(config.support_radius) {
     boundary_grid_.build(boundaries.position);

@@ -15,9 +15,9 @@ void near(double value, double expected, const char *message) {
     check(std::abs(value-expected) < 2e-10 * std::max(1.0, std::abs(expected)), message);
 }
 
-Config scene(BodyShape shape, double depth = 0.7) {
+Config<2> scene(BodyShape shape, double depth = 0.7) {
     // A body close to the floor makes a single fluid patch see BOTH owners.
-    Config c;
+    Config<2> c;
     c.tank = {{0, 0}, {1, 1}};
     c.block = {{0, 0}, {0.4, 0.3}};
     c.spacing = c.boundary_spacing = 0.02;
@@ -239,7 +239,7 @@ void step_budgets_and_recording() {
 void disabled_pressure_contact() {
     // Retained tank contact can change fluid momentum while divergence pressure
     // is disabled. That change must remain in contact diagnostics alone.
-    Config c;
+    Config<2> c;
     c.spacing = c.boundary_spacing = 0.025;
     c.support_radius = 0.1;
     c.block = {{0.2, 0.2}, {0.3, 0.3}};

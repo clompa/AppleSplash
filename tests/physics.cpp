@@ -16,8 +16,8 @@ void near(double actual, double expected, double tolerance, const std::string &m
     check(std::abs(actual - expected) <= tolerance,
           message + ": actual=" + std::to_string(actual) + " expected=" + std::to_string(expected));
 }
-Config small() {
-    Config c;
+Config<2> small() {
+    Config<2> c;
     c.spacing = 0.025;
     c.boundary_spacing = 0.025;
     c.support_radius = 0.1;
@@ -94,14 +94,14 @@ template <int D> void neighbors_test() {
     check(pairs > 2 * x.size(), name + "test points actually have neighbours");
 }
 void config_test() {
-    Config c = small();
-    const auto loaded = Config::parse(c.json());
-    check(loaded.nx() * loaded.ny() == 160, "derived lattice count");
+    Config<2> c = small();
+    const auto loaded = Config<2>::parse(c.json());
+    check(loaded.lattice_size() == 160, "derived lattice count");
     near(loaded.mass() * 160, c.rest_density * 0.25 * 0.4, 1e-10, "slice mass");
     auto reject = [](const Json &j) {
         bool rejected = false;
         try {
-            Config::parse(j);
+            Config<2>::parse(j);
         } catch (const std::exception &) {
             rejected = true;
         }
@@ -119,6 +119,50 @@ void config_test() {
     j = c.json();
     j["time"]["min_dt"] = 0.1;
     reject(j);
+
+    // The "dimension" key: always written, missing means 2D, anything else is refused.
+    // Check the REASON of each rejection, not only that some error occurred.
+    auto reject_because = [](const Json &j, const std::string &reason) {
+        std::string message;
+        try {
+            Config<2>::parse(j);
+        } catch (const std::exception &e) {
+            message = e.what();
+        }
+        check(message.find(reason) != std::string::npos,
+              "expected rejection containing '" + reason + "', got '" + message + "'");
+    };
+    check(c.json().at("dimension") == 2, "json records the dimension");
+    check(Config<2>::parse(c.json()).json() == c.json(), "json round trip including dimension");
+    j = c.json();
+    j.erase("dimension");
+    check(Config<2>::parse(j).json() == c.json(), "a config without dimension is 2D");
+    j = c.json();
+    j["dimension"] = 3;
+    reject_because(j, "dimension 3");
+    for (const Json &not_an_integer : {Json(2.0), Json("2")}) {
+        j = c.json();
+        j["dimension"] = not_an_integer;
+        reject_because(j, "integer 2 or 3");
+    }
+    j = c.json();
+    j["scene"]["tank"]["max"] = Json::array({1.0, 1.0, 1.0});
+    reject_because(j, "2-component vector");
+    j = c.json();
+    j["kernel"]["type"] = "cubic_spline_3d";
+    reject_because(j, "cubic_spline_2d");
+    check(c.particle_volume() == c.spacing * c.spacing, "2D particle volume is spacing squared");
+
+    // Defaults used when a config omits these keys: the historical 2D values, exactly.
+    // The regression configs always set them, so only this test guards the defaults.
+    const Config<2> defaults;
+    check(defaults.tank.min == Vec2(0.0, 0.0) && defaults.tank.max == Vec2(2.0, 1.0),
+          "default tank");
+    check(defaults.block.min == Vec2(0.0, 0.0) && defaults.block.max == Vec2(0.5, 0.6),
+          "default fluid block");
+    check(defaults.gravity == Vec2(0.0, -9.81) && !std::signbit(defaults.gravity.x()),
+          "default gravity is (+0, -9.81), without a negative zero");
+    check(defaults.initial_velocity == Vec2::Zero(), "default initial velocity");
 }
 void boundary_ownership_test() {
     auto c = small();

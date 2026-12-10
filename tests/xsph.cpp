@@ -19,8 +19,8 @@ void check(bool condition, const char *message) {
 
 /** Free 12x12 block in the middle of the tank: no wall within the kernel support,
  * so it has a bulk interior, free-surface edges and sparse corners. */
-Config scene() {
-    Config c;
+Config<2> scene() {
+    Config<2> c;
     c.spacing = c.boundary_spacing = 0.025;
     c.support_radius = 0.1;
     c.tank = {{0, 0}, {1, 1}};
@@ -30,11 +30,11 @@ Config scene() {
 }
 
 struct Patch {
-    Config config;
+    Config<2> config;
     SceneBoundaries walls;
     Particles<2> particles;
     SphOperators<2> operators;
-    explicit Patch(const Config &c, Positions2 positions = {})
+    explicit Patch(const Config<2> &c, Positions2 positions = {})
         : config(c), walls(config), operators(config, walls.samples()) {
         particles.position = positions.empty() ? sample_initial_fluid(config) : positions;
         particles.velocity.assign(particles.position.size(), Vec2::Zero());
@@ -58,12 +58,12 @@ Vec2 momentum(const Particles<2> &p) {
 
 /** Literal all-pairs formula, independent of the production neighbour lists:
  * v_i + eps * sum_j A W_ij / ((s_i + s_j)/2) * (v_j - v_i). */
-Positions2 reference_xsph(const Config &c, const Particles<2> &p, double epsilon) {
+Positions2 reference_xsph(const Config<2> &c, const Particles<2> &p, double epsilon) {
     const CubicSpline2D kernel(c.support_radius);
     Positions2 result = p.velocity;
     for (std::size_t i = 0; i < p.position.size(); ++i)
         for (std::size_t j = 0; j < p.position.size(); ++j) {
-            const double w = c.area() * kernel.value((p.position[i] - p.position[j]).norm()) /
+            const double w = c.particle_volume() * kernel.value((p.position[i] - p.position[j]).norm()) /
                              (0.5 * (p.density_ratio[i] + p.density_ratio[j]));
             result[i] += epsilon * w * (p.velocity[j] - p.velocity[i]);
         }
@@ -71,14 +71,14 @@ Positions2 reference_xsph(const Config &c, const Particles<2> &p, double epsilon
 }
 
 /** Largest weight sum max_i sum_{j != i} w_ij; the energy bound needs eps * this <= 1. */
-double max_weight_sum(const Config &c, const Particles<2> &p) {
+double max_weight_sum(const Config<2> &c, const Particles<2> &p) {
     const CubicSpline2D kernel(c.support_radius);
     double maximum = 0.0;
     for (std::size_t i = 0; i < p.position.size(); ++i) {
         double sum = 0.0;
         for (std::size_t j = 0; j < p.position.size(); ++j)
             if (i != j)
-                sum += c.area() * kernel.value((p.position[i] - p.position[j]).norm()) /
+                sum += c.particle_volume() * kernel.value((p.position[i] - p.position[j]).norm()) /
                        (0.5 * (p.density_ratio[i] + p.density_ratio[j]));
         maximum = std::max(maximum, sum);
     }
@@ -133,14 +133,14 @@ void matches_reference_conserves_momentum_and_dissipates() {
 
 void approaching_pair_slows_relative_motion() {
     // Two particles one spacing apart, moving toward each other at 1 m/s each.
-    const Config c = scene();
+    const Config<2> c = scene();
     Patch patch(c, {{0.5, 0.5}, {0.5 + c.spacing, 0.5}});
     patch.particles.velocity = {{1.0, 0.0}, {-1.0, 0.0}};
     const double epsilon = 0.1;
     patch.operators.apply_xsph(patch.particles, epsilon);
 
     const auto &s = patch.particles.density_ratio;
-    const double w = c.area() * CubicSpline2D(c.support_radius).value(c.spacing) / (0.5 * (s[0] + s[1]));
+    const double w = c.particle_volume() * CubicSpline2D(c.support_radius).value(c.spacing) / (0.5 * (s[0] + s[1]));
     const double relative = patch.particles.velocity[0].x() - patch.particles.velocity[1].x();
     // Each particle moves eps*w*(2 m/s) toward the other, so relative speed 2 -> 2(1 - 2 eps w).
     check(std::abs(relative - 2.0 * (1.0 - 2.0 * epsilon * w)) < 1e-14, "pair relative speed");
@@ -152,7 +152,7 @@ void approaching_pair_slows_relative_motion() {
 }
 
 void parallel_matches_serial_above_cutoff() {
-    Config c = scene();
+    Config<2> c = scene();
     c.spacing = c.boundary_spacing = 0.01;
     c.support_radius = 0.04;
     c.validate();
@@ -193,16 +193,16 @@ void parallel_matches_serial_above_cutoff() {
 }
 
 void config_range_and_round_trip() {
-    Config c = scene();
+    Config<2> c = scene();
     c.xsph_epsilon = 0.05;
-    check(Config::parse(c.json()).xsph_epsilon == 0.05, "xsph_epsilon round trips through JSON");
+    check(Config<2>::parse(c.json()).xsph_epsilon == 0.05, "xsph_epsilon round trips through JSON");
 
     auto j = c.json();
     j["fluid"].erase("xsph_epsilon");
-    check(Config::parse(j).xsph_epsilon == 0.0, "missing xsph_epsilon means XSPH off");
+    check(Config<2>::parse(j).xsph_epsilon == 0.0, "missing xsph_epsilon means XSPH off");
 
     for (double bad : {-0.1, 1.5, std::nan("")}) {
-        Config invalid = scene();
+        Config<2> invalid = scene();
         invalid.xsph_epsilon = bad;
         bool rejected = false;
         try {
@@ -217,10 +217,10 @@ void config_range_and_round_trip() {
 void simulation_uses_epsilon() {
     // A shear flow in a full step: XSPH off must equal a default config bitwise,
     // XSPH on must change the result.
-    Config c = scene();
+    Config<2> c = scene();
     c.duration = c.initial_dt = c.max_dt = 0.001;
     auto run = [&](double epsilon, bool set) {
-        Config run_config = c;
+        Config<2> run_config = c;
         if (set)
             run_config.xsph_epsilon = epsilon;
         Simulation sim(run_config);

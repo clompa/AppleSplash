@@ -425,12 +425,12 @@ Recorder::Recorder(const std::filesystem::path &directory, const Simulation &sim
                      {"compiler", APPLE_COMPILER},
                      {"build_type", APPLE_BUILD_TYPE},
                      {"particle_count", sim.particles().position.size()},
-                     {"candidate_particle_count", sim.config().nx() * sim.config().ny()},
-                     {"initial_excluded_particle_count", sim.config().nx() * sim.config().ny() -
+                     {"candidate_particle_count", sim.config().lattice_size()},
+                     {"initial_excluded_particle_count", sim.config().lattice_size() -
                                                           sim.particles().position.size()},
                      {"particle_mass", sim.config().mass()},
                      {"initial_fluid_mass", sim.config().mass() * sim.particles().position.size()},
-                     {"represented_area", sim.config().area() * sim.particles().position.size()},
+                     {"represented_area", sim.config().particle_volume() * sim.particles().position.size()},
                      // Effective boundary support is geometric; it is not solid mass.
                      {"smoothing_length", sim.config().support_radius / 2.0},
                      {"units", "SI, 2D slice with configured depth; density is volumetric"},
