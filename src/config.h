@@ -20,7 +20,8 @@ using Json = nlohmann::json;
  * Dimension-specific parts are helper functions in config.cpp (object parsing/checks/
  * JSON, the tank boundary sample budget). In 3D: no objects yet, no slice_depth (it is
  * rejected and not written), default support radius 2 * spacing (4 * spacing in 2D),
- * default inward offset 0.6 * spacing (flat-wall value; 1.3 in 2D).
+ * default inward offset 0.6 * spacing (flat-wall value; 1.3 in 2D), default Jacobi
+ * relaxation 0.5 (0.25 in 2D).
  */
 /** The "dimension" recorded in a JSON config file: 2 if the key is missing (every config
  * written before 3D existed), else its integer value. Throws if it is not 2 or 3.
@@ -49,7 +50,10 @@ template <int D> struct Config {
     // 2D: starting offset for the tested R=4*spacing layout, not a universal calibration.
     // 3D: 0.6 makes the first fluid layer at a FLAT wall exactly rest density for
     // R=2*spacing and samples every spacing (1.3 would put the samples out of reach).
-    // Edges/corners and other sample spacings are not calibrated yet.
+    // The ideal lattice starts 0.4% over-dense in corners, but a settled tank reaches
+    // rest density at faces, edges and corners alike (within 0.01%). 0.55 and 0.5 blow
+    // up a resting tank, 0.65 and 0.7 lose 3-5% energy; samples every half spacing
+    // change nothing (step 2c).
     double boundary_spacing = 0.01, boundary_offset_ratio = default_offset_ratio();
     double boundary_offset() const {
         return boundary_offset_ratio * spacing;
@@ -60,7 +64,12 @@ template <int D> struct Config {
     bool adaptive = false;
 
     // Compression-only residual tolerances (fractions, not percentages).
-    double density_tolerance = 1e-5, divergence_tolerance = 1e-5, relaxation = 0.25;
+    // Jacobi relaxation: the stable range shrinks with the neighbour count. 2D, R=4*spacing:
+    // 0.25 (0.5 diverges in the first step). 3D, R=2*spacing: 0.5 (0.75 diverges, 0.25
+    // needs about twice the iterations and stops at the iteration cap in deep water,
+    // which blew up a 6144-particle dam break) (step 2c).
+    double density_tolerance = 1e-5, divergence_tolerance = 1e-5,
+           relaxation = default_relaxation();
     int min_density_iterations = 2, min_divergence_iterations = 1, max_iterations = 200;
     bool warm_start = true;
     // Ablation switch for step(): density correction and geometric contact stay enabled.
@@ -141,6 +150,9 @@ template <int D> struct Config {
     }
     static double default_offset_ratio() {
         return D == 2 ? 1.3 : 0.6;
+    }
+    static double default_relaxation() {
+        return D == 2 ? 0.25 : 0.5;
     }
     /** Gravity along -y ("y up") in both dimensions. Set the component explicitly:
      * -9.81 * Vec<D>::Unit(1) would turn the zero x component into -0.0. */

@@ -451,6 +451,9 @@ current local demand, and convergence also checks release of active pressure.
 The numerical helpers document equation references, units, and normalization.
 Full Jacobi updates were unstable in the accumulated-pressure compression test;
 relaxation 0.25 is the tested default, not a universal convergence guarantee.
+In 3D (support radius 2 spacings) the default relaxation is 0.5: fewer neighbours
+allow a larger stable step (0.75 diverges). With 0.25 the 3D iteration count roughly
+doubles and deep water stops at the iteration cap.
 The retired `solver.min_divergence_neighbors` setting must be removed (or zero)
 when rerunning older configurations; historical replay remains supported.
 

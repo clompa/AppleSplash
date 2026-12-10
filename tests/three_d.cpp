@@ -100,6 +100,12 @@ void config_test() {
     const auto c = Config<3>::parse(small_tank(0.1));
     near(c.support_radius, 2.0 * c.spacing, 1e-15, "3D default support is 2 spacings");
     near(c.boundary_offset_ratio, 0.6, 0.0, "3D default inward offset ratio");
+    near(c.relaxation, 0.5, 0.0, "3D default Jacobi relaxation");
+    near(Config<2>().relaxation, 0.25, 0.0, "2D default Jacobi relaxation unchanged");
+    Json explicit_relaxation = small_tank(0.1);
+    explicit_relaxation["solver"]["relaxation"] = 0.3;
+    near(Config<3>::parse(explicit_relaxation).relaxation, 0.3, 0.0,
+         "an explicit relaxation overrides the 3D default");
     near(c.mass(), 1000 * std::pow(0.025, 3), 1e-15, "3D particle mass is rho0 * spacing^3");
     check(c.particle_count() == 256, "3D lattice count nx * ny * nz");
     const Json j = c.json();
@@ -129,6 +135,72 @@ void config_test() {
         rejected_as_2d = true;
     }
     check(rejected_as_2d, "3D config is not read as 2D");
+}
+
+/** Resting water block filling a 10 x 10 spacing tank, `depth` layers deep. */
+Config<3> deep_tank(int depth) {
+    Config<3> c;
+    c.spacing = c.boundary_spacing = 0.025;
+    c.support_radius = 2.0 * c.spacing;
+    c.tank.min.setZero();
+    c.tank.max = Vec3(10, 2 * depth, 10) * c.spacing;
+    c.block.min.setZero();
+    c.block.max = Vec3(10, depth, 10) * c.spacing;
+    c.validate();
+    return c;
+}
+
+/** Initial lattice density of the FIRST fluid layer at the default offset 0.6 (step 2c):
+ * faces and edges at rest density within 0.1%, corners (three walls overlap) 0.4% over.
+ * A settled tank reaches rest density in corners too; this pins down the start state. */
+void wall_density_test() {
+    const Config<3> c = deep_tank(8);
+    const Simulation<3> sim(c);
+    const auto &x = sim.particles().position;
+    const auto &s = sim.particles().density_ratio;
+    double face_min = 2, face_max = 0, edge_min = 2, edge_max = 0, corner = 0;
+    for (std::size_t i = 0; i < x.size(); ++i) {
+        if (x[i].y() > 4 * c.spacing)
+            continue; // keep the free surface out of reach
+        int walls = x[i].y() < c.spacing;
+        for (int a : {0, 2})
+            walls += (x[i][a] < c.spacing) + (c.tank.max[a] - x[i][a] < c.spacing);
+        if (walls == 1) {
+            face_min = std::min(face_min, s[i]);
+            face_max = std::max(face_max, s[i]);
+        } else if (walls == 2) {
+            edge_min = std::min(edge_min, s[i]);
+            edge_max = std::max(edge_max, s[i]);
+        } else if (walls == 3) {
+            corner = std::max(corner, s[i]);
+        }
+    }
+    std::cout << "first layer: faces " << face_min << ".." << face_max << ", edges " << edge_min
+              << ".." << edge_max << ", corners " << corner << '\n';
+    check(face_min > 0.999 && face_max < 1.001, "3D faces start at rest density");
+    check(edge_min > 0.999 && edge_max < 1.0015, "3D edges start at rest density");
+    check(corner > 1.0 && corner < 1.005, "3D corners start at most 0.5% over-dense");
+}
+
+/** 16 layers of water: with the 3D default relaxation every density and divergence
+ * solve converges below the iteration cap (with 0.25 this depth hits the cap). */
+void deep_water_convergence_test() {
+    Config<3> c = deep_tank(16);
+    c.duration = 0.06;
+    c.max_dt = c.initial_dt = 0.001;
+    c.write_frames = false;
+    Simulation<3> sim(c);
+    int worst = 0;
+    double sum = 0;
+    while (!sim.finished()) {
+        sim.step();
+        check(sim.stats().density.converged && sim.stats().divergence.converged,
+              "deep 3D water converges every step at time " + std::to_string(sim.time()));
+        worst = std::max(worst, sim.stats().density.iterations);
+        sum += sim.stats().density.iterations;
+    }
+    std::cout << "16 layers: density iterations mean " << sum / sim.step_count() << ", max " << worst
+              << '\n';
 }
 
 /** Water at rest stays at rest, inside the tank, and the pressure on the tank
@@ -215,6 +287,8 @@ int main() {
     try {
         tank_sampling_test();
         config_test();
+        wall_density_test();
+        deep_water_convergence_test();
         hydrostatic_test();
         recording_test();
     } catch (const std::exception &e) {
