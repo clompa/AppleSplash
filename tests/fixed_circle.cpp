@@ -85,7 +85,7 @@ void configuration_checks() {
 
 void placement_and_count_checks() {
     const auto c = circle_scene();
-    const Simulation sim(c);
+    const Simulation<2> sim(c);
     const auto &points = sim.particles().position;
     check(points.size() == c.particle_count() && points.size() < c.lattice_size(),
           "actual count excludes occupied cells");
@@ -110,7 +110,7 @@ void placement_and_count_checks() {
 
 void samples_and_weights_checks() {
     const auto c = circle_scene();
-    const SceneBoundaries scene(c);
+    const SceneBoundaries<2> scene(c);
     const auto &samples = scene.samples();
     check(scene.bodies().size() == 2 && scene.bodies()[0].id == "tank" &&
           scene.bodies()[1].id == "obstacle", "stable body ownership");
@@ -145,7 +145,7 @@ void samples_and_weights_checks() {
     // include BOTH owners, not normalize each body separately near another wall.
     Config<2> near_wall = c;
     near_wall.objects[0].position.y() = 0.081;
-    const SceneBoundaries combined(near_wall);
+    const SceneBoundaries<2> combined(near_wall);
     const auto &all = combined.samples();
     CubicSpline2D kernel(c.support_radius);
     for (std::size_t b = 0; b < all.position.size(); ++b) {
@@ -157,7 +157,7 @@ void samples_and_weights_checks() {
     }
     Config<2> heavier = c;
     heavier.objects[0].density *= 3;
-    check(SceneBoundaries(heavier).samples().volume == samples.volume,
+    check(SceneBoundaries<2>(heavier).samples().volume == samples.volume,
           "physical material density does not change boundary weights");
 }
 
@@ -167,7 +167,7 @@ void pressure_and_startup_checks() {
     for (bool divergence : {true, false}) {
         auto c = circle_scene();
         c.divergence_correction = divergence;
-        Simulation sim(c);
+        Simulation<2> sim(c);
         double minimum = 10, maximum = 0;
         std::size_t near_count = 0;
         for (std::size_t i = 0; i < sim.particles().position.size(); ++i) {

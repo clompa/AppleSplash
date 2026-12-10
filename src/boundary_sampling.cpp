@@ -80,4 +80,10 @@ Positions2 sample_rectangle_surface(const Vec2 &size, double max_spacing, double
     }
     return samples;
 }
+
+Positions2 sample_object_surface(const ObjectConfig<2> &object, double max_spacing, double offset) {
+    return object.shape == BodyShape::Circle ?
+        sample_circle_surface(object.radius, max_spacing, offset) :
+        sample_rectangle_surface(object.size, max_spacing, offset);
+}
 } // namespace apple

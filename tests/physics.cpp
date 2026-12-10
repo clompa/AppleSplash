@@ -1,4 +1,5 @@
 #include "output.h"
+#include "boundary_volume.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -172,7 +173,7 @@ void boundary_ownership_test() {
     c.tank.max += offset;
     c.block.min += offset;
     c.block.max += offset;
-    Simulation sim(c);
+    Simulation<2> sim(c);
     const auto &samples = sim.boundaries();
     const auto &bodies = sim.rigid_bodies();
     check(bodies.size() == 1 && bodies[0].motion == BodyMotion::Static,
@@ -209,7 +210,7 @@ void freefall_test() {
     c.block = {{0.3, 0.4}, {0.55, 0.65}};
     c.duration = 0.01;
     c.initial_velocity = {0.2, 0.1};
-    Simulation sim(c);
+    Simulation<2> sim(c);
     const Positions2 initial = sim.particles().position;
     while (!sim.finished())
         sim.step();
@@ -230,7 +231,7 @@ void projection_test() {
     // Accumulated-pressure release takes more iterations than the old one-way corrections.
     // Keep the original residual tolerance while allowing the compressed-block solve to finish.
     c.max_iterations = 2000;
-    Simulation sim(c);
+    Simulation<2> sim(c);
     Vec2 momentum_before = Vec2::Zero();
     for (std::size_t i = 0; i < sim.particles().position.size(); ++i) {
         sim.particles().velocity[i] = -2.0 * (sim.particles().position[i] - Vec2(0.5, 0.5));
@@ -245,7 +246,7 @@ void projection_test() {
         momentum_after += v;
     near((momentum_after - momentum_before).norm(), 0.0, 1e-10,
          "fluid pair corrections conserve momentum");
-    Simulation density_sim(c);
+    Simulation<2> density_sim(c);
     for (auto &x : density_sim.particles().position)
         x = Vec2(0.5, 0.5) + 0.98 * (x - Vec2(0.5, 0.5));
     density_sim.refresh_geometry();
@@ -256,7 +257,7 @@ void projection_test() {
     c.max_iterations = 1;
     c.min_density_iterations = 1;
     c.min_divergence_iterations = 1;
-    Simulation limited(c);
+    Simulation<2> limited(c);
     for (std::size_t i = 0; i < limited.particles().position.size(); ++i)
         limited.particles().velocity[i] = -2.0 * (limited.particles().position[i] - Vec2(0.5, 0.5));
     const auto capped = limited.project_divergence(c.initial_dt);
@@ -266,7 +267,7 @@ void projection_test() {
 void dam_and_recording_test() {
     auto c = small();
     c.duration = 0.2;
-    Simulation sim(c);
+    Simulation<2> sim(c);
     double max_penetration = 0.0;
     while (!sim.finished()) {
         sim.step();
@@ -281,16 +282,16 @@ void dam_and_recording_test() {
                      ("apple_test_" +
                       std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     {
-        Recorder recorder(std::filesystem::path(dir.string() + "/"), sim);
+        Recorder<2> recorder(std::filesystem::path(dir.string() + "/"), sim);
         recorder.record(sim);
         recorder.finish(sim);
-        auto f = read_frame(dir / "frames/frame_000000.csv", sim.time());
+        auto f = read_frame<2>(dir / "frames/frame_000000.csv", sim.time());
         check(f.position.size() == sim.particles().position.size(), "frame round trip count");
         near((f.position[0] - sim.particles().position[0]).norm(), 0.0, 1e-14,
              "frame round trip precision");
         bool rejected = false;
         try {
-            Recorder duplicate(dir, sim);
+            Recorder<2> duplicate(dir, sim);
         } catch (const std::exception &) {
             rejected = true;
         }
@@ -304,7 +305,7 @@ void finite_wall_test() {
     c.block = {{0.9, 0.8}, {0.95, 0.85}};
     c.gravity.setZero();
     c.initial_dt = 0.001;
-    Simulation spill(c);
+    Simulation<2> spill(c);
     for (auto &x : spill.particles().position)
         x.y() += 0.3;
     for (auto &v : spill.particles().velocity)
@@ -313,7 +314,7 @@ void finite_wall_test() {
     spill.step();
     check(spill.particles().position[0].x() > 1.0, "above-rim particles can leave the tank");
     near(spill.stats().wall_crossing_depth, 0.0, 1e-12, "spilling is not wall penetration");
-    Simulation hit(c);
+    Simulation<2> hit(c);
     for (auto &v : hit.particles().velocity)
         v = {100, 0};
     hit.refresh_geometry();
@@ -425,6 +426,44 @@ void tank_clamp_3d_test() {
 // its finite extent) and ignores it. Only after the later wall has reduced the velocity
 // does the second pass find the hit inside the earlier wall and cap it too. With one
 // pass the particle would leave through the earlier wall.
+// run.cpp chooses Config<2> or Config<3> from the file's "dimension" before parsing.
+void config_dimension_test() {
+    const auto dir = std::filesystem::temp_directory_path() / "apple_config_dimension_test";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    auto file = [&](const std::string &name, const std::string &text) {
+        const auto path = dir / name;
+        std::ofstream(path) << text;
+        return path;
+    };
+    check(config_dimension(file("none.json", "{}")) == 2, "missing dimension means 2D");
+    check(config_dimension(file("two.json", R"({"dimension": 2})")) == 2, "dimension 2");
+    check(config_dimension(file("three.json", R"({"dimension": 3})")) == 3, "dimension 3");
+    for (const auto &[name, text] : {std::pair{"string.json", R"({"dimension": "3"})"},
+                                     std::pair{"four.json", R"({"dimension": 4})"}}) {
+        bool rejected = false;
+        try {
+            config_dimension(file(name, text));
+        } catch (const std::runtime_error &) {
+            rejected = true;
+        }
+        check(rejected, std::string("invalid dimension rejected: ") + name);
+    }
+    std::filesystem::remove_all(dir);
+}
+
+// Akinci V_b = 1 / sum_k W(x_b - x_k) in D dimensions. An isolated sample has only
+// itself as neighbour, so V_b = 1 / W(0); far-apart samples do not interact.
+template <int D> void boundary_volume_test() {
+    const CubicSpline<D> kernel(0.04);
+    Positions<D> samples = {Vec<D>::Zero(), Vec<D>::Constant(1.0)};
+    const auto volume = compute_boundary_volumes(samples, kernel);
+    check(volume.size() == 2, "one volume per sample");
+    for (double v : volume)
+        near(v, 1.0 / kernel.value(0.0), 1e-12 / kernel.value(0.0),
+             std::to_string(D) + "D isolated sample has V = 1/W(0)");
+}
+
 void tank_clamp_corner_test() {
     const double dt = 0.01;
     {
@@ -457,7 +496,7 @@ void roundoff_contact_test() {
     auto c = small();
     c.block = {{0.5, 0.5}, {0.525, 0.525}};
     c.gravity.setZero();
-    Simulation sim(c);
+    Simulation<2> sim(c);
     sim.particles().position[0] = {0.5, -1e-12};
     sim.particles().velocity[0] = {0.0, -0.1};
     sim.refresh_geometry();
@@ -470,7 +509,7 @@ void adaptive_test() {
     auto c = small();
     c.adaptive = true;
     c.duration = 0.05;
-    Simulation sim(c);
+    Simulation<2> sim(c);
     while (!sim.finished()) {
         sim.step();
         check(sim.stats().dt <= c.max_dt + 1e-12, "adaptive timestep upper bound");
@@ -478,7 +517,7 @@ void adaptive_test() {
     near(sim.time(), c.duration, 1e-12, "adaptive reaches requested final time");
     c.initial_velocity = {10000, 0};
     c.min_dt = 1e-4;
-    Simulation unstable(c);
+    Simulation<2> unstable(c);
     bool rejected = false;
     try {
         unstable.step();
@@ -503,6 +542,9 @@ int main() {
         tank_walls_test();
         tank_clamp_3d_test();
         tank_clamp_corner_test();
+        config_dimension_test();
+        boundary_volume_test<2>();
+        boundary_volume_test<3>();
         roundoff_contact_test();
         adaptive_test();
         std::cout << "All physics/configuration/recording checks passed\n";

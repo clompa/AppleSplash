@@ -11,16 +11,84 @@
 
 namespace apple {
 namespace {
-Json body_states_json(const Simulation &sim) {
+/** Axis names for per-axis CSV columns and frame headers: x, y and in 3D z. */
+constexpr const char *axis_name[] = {"x", "y", "z"};
+
+/** A D-component vector as a JSON array: [x, y] in 2D, [x, y, z] in 3D. */
+template <int D> Json json_vector(const Vec<D> &v) {
+    Json array = Json::array();
+    for (int axis = 0; axis < D; ++axis)
+        array.push_back(v[axis]);
+    return array;
+}
+template <int D> Vec<D> read_vector(const Json &j) {
+    Vec<D> v;
+    for (int axis = 0; axis < D; ++axis)
+        v[axis] = j.at(axis).get<double>();
+    return v;
+}
+/** A vector as per-axis CSV columns: key_x, key_y (and key_z in 3D). */
+template <int D> void put_axes(Json &values, const std::string &key, const Vec<D> &v) {
+    for (int axis = 0; axis < D; ++axis)
+        values[key + "_" + axis_name[axis]] = v[axis];
+}
+
+/** Angular quantities (Angular<D>): a number in 2D, a vector in 3D.
+ * JSON: the number itself / an [x, y, z] array. CSV: one column "key" / key_x, key_y, key_z.
+ * The Vec3 versions are [[maybe_unused]] until the 3D output is compiled. */
+Json json_angular(double w) { return w; }
+[[maybe_unused]] Json json_angular(const Vec3 &w) { return json_vector<3>(w); }
+template <int D> Angular<D> read_angular(const Json &j) {
+    if constexpr (D == 2)
+        return j.get<double>();
+    else
+        return read_vector<3>(j);
+}
+void put_angular(Json &values, const std::string &key, double w) { values[key] = w; }
+[[maybe_unused]] void put_angular(Json &values, const std::string &key, const Vec3 &w) {
+    put_axes<3>(values, key, w);
+}
+bool all_finite(double w) { return std::isfinite(w); }
+[[maybe_unused]] bool all_finite(const Vec3 &w) { return w.allFinite(); }
+/** Sum of components, only used inside finiteness checks (2D: the value itself). */
+double component_sum(double w) { return w; }
+[[maybe_unused]] double component_sum(const Vec3 &w) { return w.sum(); }
+
+/** Dimension-specific body state: 2D pose is position + angle, spin is a scalar. */
+Json body_pose_json(const RigidBody2D &body) {
+    return {{"position", json_vector<2>(body.position)}, {"angle", body.angle},
+            {"linear_velocity", json_vector<2>(body.linear_velocity)},
+            {"angular_velocity", body.angular_velocity}};
+}
+void read_body_pose(const Json &record, RigidBody2D &body) {
+    body.position = read_vector<2>(record.at("position"));
+    body.angle = record.at("angle");
+    body.linear_velocity = read_vector<2>(record.at("linear_velocity"));
+    body.angular_velocity = record.at("angular_velocity");
+    // Shape/material definitions remain authoritative in config.json.
+    // Only pose and velocity are needed from this per-frame state.
+    if (!body.position.allFinite() || !std::isfinite(body.angle) ||
+        !body.linear_velocity.allFinite() || !std::isfinite(body.angular_velocity))
+        throw std::runtime_error("Non-finite recorded body state");
+}
+double rotational_kinetic_energy(const RigidBody2D &body) {
+    return 0.5 * body.inertia * body.angular_velocity * body.angular_velocity;
+}
+double spin_angular_momentum(const RigidBody2D &body) {
+    return body.inertia * body.angular_velocity;
+}
+Json inertia_json(const RigidBody2D &body) { return body.inertia; }
+
+template <int D> Json body_states_json(const Simulation<D> &sim) {
     Json poses = Json::array();
     // Full-rate body trajectories are cheap scalar data. Fluid fields retain the
     // configured frame cadence; collision/force budgets use these exact states.
     for (std::size_t id = 0; id < sim.rigid_bodies().size(); ++id) {
         const auto &body = sim.rigid_bodies()[id];
-        poses.push_back({{"body_index", id}, {"id", body.id},
-            {"position", {body.position.x(), body.position.y()}}, {"angle", body.angle},
-            {"linear_velocity", {body.linear_velocity.x(), body.linear_velocity.y()}},
-            {"angular_velocity", body.angular_velocity}});
+        Json pose = body_pose_json(body);
+        pose["body_index"] = id;
+        pose["id"] = body.id;
+        poses.push_back(pose);
     }
     return poses;
 }
@@ -28,28 +96,28 @@ Json body_states_json(const Simulation &sim) {
 /** Contact events use absolute physical time in recordings; the solver uses a
  * local step offset. Reactions on the static tank are explicit and opposite.
  */
-Json contact_event_json(const RigidContactEvent<2> &e, const Vec2 &tank_origin) {
+template <int D>
+Json contact_event_json(const RigidContactEvent<D> &e, const Vec<D> &tank_origin) {
     return {{"body_index", e.body}, {"wall_segment", e.wall}, {"time", e.time},
-        {"point", {e.point.x(), e.point.y()}}, {"normal", {e.normal.x(), e.normal.y()}},
-        {"body_origin", {e.origin.x(), e.origin.y()}},
+        {"point", json_vector<D>(e.point)}, {"normal", json_vector<D>(e.normal)},
+        {"body_origin", json_vector<D>(e.origin)},
         {"normal_velocity_before", e.normal_before}, {"normal_velocity_after", e.normal_after},
-        {"body_impulse", {e.impulse.x(), e.impulse.y()}}, {"body_spin_impulse", e.angular_impulse},
-        {"tank_impulse", {-e.impulse.x(), -e.impulse.y()}},
-        {"tank_angular_impulse", -cross2(e.point-tank_origin, e.impulse)},
+        {"body_impulse", json_vector<D>(e.impulse)},
+        {"body_spin_impulse", json_angular(e.angular_impulse)},
+        {"tank_impulse", json_vector<D>(Vec<D>(-e.impulse))},
+        {"tank_angular_impulse", json_angular(-cross(Vec<D>(e.point - tank_origin), e.impulse))},
         {"kinetic_change", e.kinetic_change}};
 }
 
-RigidContactEvent<2> read_contact_event(const Json &j) {
-    auto vector = [&](const char *key) {
-        return Vec2(j.at(key).at(0).get<double>(), j.at(key).at(1).get<double>());
-    };
+template <int D> RigidContactEvent<D> read_contact_event(const Json &j) {
     return {j.at("body_index"), j.at("wall_segment"), j.at("time"),
         j.at("normal_velocity_before"), j.at("normal_velocity_after"), j.at("kinetic_change"),
-        vector("point"), vector("normal"), vector("body_origin"), vector("body_impulse"),
-        j.at("body_spin_impulse")};
+        read_vector<D>(j.at("point")), read_vector<D>(j.at("normal")),
+        read_vector<D>(j.at("body_origin")), read_vector<D>(j.at("body_impulse")),
+        read_angular<D>(j.at("body_spin_impulse"))};
 }
 
-Json rigid_contacts_json(const Simulation &sim) {
+template <int D> Json rigid_contacts_json(const Simulation<D> &sim) {
     const auto &stats = sim.stats().rigid_contact;
     Json events = Json::array();
     for (auto e : stats.events) {
@@ -61,18 +129,16 @@ Json rigid_contacts_json(const Simulation &sim) {
         {"backend", "bullet"}, {"substeps", stats.substeps},
         {"step_completed", stats.step_completed},
         {"solver_iteration_limit", sim.config().rigid_contact.max_solver_iterations},
-        {"impulse_to_bodies", {stats.impulse.x(), stats.impulse.y()}},
-        {"world_angular_impulse_to_bodies", stats.world_angular_impulse},
+        {"impulse_to_bodies", json_vector<D>(stats.impulse)},
+        {"world_angular_impulse_to_bodies", json_angular(stats.world_angular_impulse)},
         {"kinetic_change", stats.kinetic_change}, {"max_penetration", stats.max_penetration},
         {"events", events}, {"bodies", body_states_json(sim)}};
 }
 
 /** Observe physical fluid centers, never project/delete them against the object. */
-void append_object_diagnostics(Json &values, const Simulation &sim) {
+template <int D> void append_object_diagnostics(Json &values, const Simulation<D> &sim) {
     if (sim.config().objects.empty()) return;
-    auto object = sim.config().objects[0];
-    object.position = sim.rigid_bodies()[1].position;
-    object.angle = sim.rigid_bodies()[1].angle;
+    const auto object = object_at_pose(sim.config().objects[0], sim.rigid_bodies()[1]);
     std::size_t inside = 0;
     double depth = 0;
     for (const auto &x : sim.particles().position) {
@@ -89,29 +155,31 @@ void append_object_diagnostics(Json &values, const Simulation &sim) {
     values["fluid_object_entered_count"] = sim.stats().fluid_object_entered;
     const auto &contact = sim.stats().rigid_contact;
     values["rigid_contact_count"] = contact.events.size();
-    values["rigid_contact_impulse_x"] = contact.impulse.x();
-    values["rigid_contact_impulse_y"] = contact.impulse.y();
-    values["rigid_contact_world_angular_impulse"] = contact.world_angular_impulse;
+    put_axes<D>(values, "rigid_contact_impulse", contact.impulse);
+    put_angular(values, "rigid_contact_world_angular_impulse", contact.world_angular_impulse);
     values["rigid_contact_delta_ke"] = contact.kinetic_change;
     values["rigid_contact_penetration_max"] = contact.max_penetration;
 }
 
 /** Serialize physical impulse totals without turning them into another force law. */
-Json impulse_json(const Impulse2D &impulse) {
-    if (!impulse.linear.allFinite() || !std::isfinite(impulse.angular))
+template <int D> Json impulse_json(const Impulse<D> &impulse) {
+    if (!impulse.linear.allFinite() || !all_finite(impulse.angular))
         throw std::runtime_error("Non-finite pressure reaction");
-    return {{"linear_impulse", {impulse.linear.x(), impulse.linear.y()}},
-            {"angular_impulse", impulse.angular}, {"applied_pairs", impulse.applied_pairs}};
+    return {{"linear_impulse", json_vector<D>(impulse.linear)},
+            {"angular_impulse", json_angular(impulse.angular)},
+            {"applied_pairs", impulse.applied_pairs}};
 }
 
-Json stage_reactions_json(const PressureReactions<2> &stage, const Simulation &sim, bool enabled) {
+template <int D>
+Json stage_reactions_json(const PressureReactions<D> &stage, const Simulation<D> &sim,
+                          bool enabled) {
     Json bodies = Json::array();
     for (std::size_t id = 0; id < stage.bodies.size(); ++id) {
         const auto &reaction = stage.bodies[id];
         // The angular reference is the SOLVE origin, which can differ from the
         // end-of-step recorded pose. Tank origin is tank.min, not its center.
         bodies.push_back({{"body_index", id}, {"id", sim.rigid_bodies().at(id).id},
-            {"origin", {reaction.origin.x(), reaction.origin.y()}},
+            {"origin", json_vector<D>(reaction.origin)},
             {"warm_start", impulse_json(reaction.warm_start)},
             {"iterations", impulse_json(reaction.iterations)},
             {"total", impulse_json(reaction.total())}});
@@ -122,19 +190,21 @@ Json stage_reactions_json(const PressureReactions<2> &stage, const Simulation &s
 /** Additional diagnostics for fluid + dynamic bodies; fixed walls are external.
  * Preserve historical fluid-only columns so their existing meaning does not change.
  */
-void append_dynamic_diagnostics(Json &values, const Simulation &sim) {
-    double kinetic = 0.0, potential = 0.0, angular = 0.0;
-    Vec2 momentum = Vec2::Zero();
+template <int D> void append_dynamic_diagnostics(Json &values, const Simulation<D> &sim) {
+    double kinetic = 0.0, potential = 0.0;
+    Angular<D> angular = zero_angular<D>();
+    Vec<D> momentum = Vec<D>::Zero();
     bool dynamic = false;
     for (const auto &body : sim.rigid_bodies()) {
         if (body.motion != BodyMotion::Dynamic)
             continue;
         dynamic = true;
         kinetic += 0.5 * body.mass * body.linear_velocity.squaredNorm() +
-                   0.5 * body.inertia * body.angular_velocity * body.angular_velocity;
+                   rotational_kinetic_energy(body);
         potential -= body.mass * sim.config().gravity.dot(body.position - sim.config().tank.min);
         momentum += body.mass * body.linear_velocity;
-        angular += cross2(body.position, body.mass * body.linear_velocity) + body.inertia * body.angular_velocity;
+        angular += cross(body.position, Vec<D>(body.mass * body.linear_velocity)) +
+                   spin_angular_momentum(body);
     }
     if (!dynamic)
         return;
@@ -143,18 +213,18 @@ void append_dynamic_diagnostics(Json &values, const Simulation &sim) {
     // angular momentum uses the same reference, rather than either solve center.
     const auto &fluid = sim.particles();
     for (std::size_t i = 0; i < fluid.position.size(); ++i)
-        angular += cross2(fluid.position[i], sim.config().mass() * fluid.velocity[i]);
+        angular += cross(fluid.position[i], Vec<D>(sim.config().mass() * fluid.velocity[i]));
     values["dynamic_body_kinetic_energy"] = kinetic;
     values["dynamic_body_potential_energy"] = potential;
-    values["dynamic_body_momentum_x"] = momentum.x();
-    values["dynamic_body_momentum_y"] = momentum.y();
+    put_axes<D>(values, "dynamic_body_momentum", momentum);
     values["coupled_kinetic_energy"] = sim.kinetic_energy() + kinetic;
     values["coupled_potential_energy"] = sim.potential_energy() + potential;
     values["coupled_total_energy"] = sim.kinetic_energy() + sim.potential_energy() + kinetic + potential;
-    values["coupled_momentum_x"] = values.at("momentum_x").get<double>() + momentum.x();
-    values["coupled_momentum_y"] = values.at("momentum_y").get<double>() + momentum.y();
-    values["coupled_angular_momentum"] = angular;
-    if (!std::isfinite(kinetic + potential + angular + momentum.squaredNorm()))
+    for (int axis = 0; axis < D; ++axis)
+        values[std::string("coupled_momentum_") + axis_name[axis]] =
+            values.at(std::string("momentum_") + axis_name[axis]).get<double>() + momentum[axis];
+    put_angular(values, "coupled_angular_momentum", angular);
+    if (!std::isfinite(kinetic + potential + component_sum(angular) + momentum.squaredNorm()))
         throw std::runtime_error("Non-finite dynamic-body diagnostic");
 }
 } // namespace
@@ -162,7 +232,7 @@ void append_dynamic_diagnostics(Json &values, const Simulation &sim) {
 /**
  * @brief Collect physical-field statistics without altering the simulation.
  */
-Json diagnostics(const Simulation &sim, double initial_energy) {
+template <int D> Json diagnostics(const Simulation<D> &sim, double initial_energy) {
     const auto &particles = sim.particles();
     const auto &config = sim.config();
     const std::size_t particle_count = particles.position.size();
@@ -173,7 +243,7 @@ Json diagnostics(const Simulation &sim, double initial_energy) {
     double bulk_error = 0.0, bulk_squared = 0.0, bulk_div_squared = 0.0;
     double speed_max = 0.0, outside_mass = 0.0, max_error = 0.0;
     std::size_t bulk_count = 0, excluded = 0;
-    Vec2 center = Vec2::Zero(), momentum = Vec2::Zero();
+    Vec<D> center = Vec<D>::Zero(), momentum = Vec<D>::Zero();
 
     // Accumulate all-particle errors and a separate support-based bulk subset.
     for (std::size_t i = 0; i < particle_count; ++i) {
@@ -283,17 +353,16 @@ Json diagnostics(const Simulation &sim, double initial_energy) {
         {"post_advection_contact_delta_ke", step_stats.post_advection_contact_kinetic_change},
         {"speed_max", speed_max},
         {"courant_number", step_stats.dt * speed_max / config.spacing},
-        {"center_x", center.x()},
-        {"center_y", center.y()},
-        {"momentum_x", momentum.x()},
-        {"momentum_y", momentum.y()},
         {"wall_penetration_max", step_stats.wall_crossing_depth},
         {"wall_correction_count", 0},
         {"wall_contact_projections", step_stats.wall_contacts},
-        {"contact_delta_ke", step_stats.contact_kinetic_change},
-        {"contact_impulse_x", step_stats.contact_impulse.x()},
-        {"contact_impulse_y", step_stats.contact_impulse.y()},
-        {"contact_world_angular_impulse", step_stats.contact_world_angular_impulse}};
+        {"contact_delta_ke", step_stats.contact_kinetic_change}};
+    // Per-axis columns (center_x, center_y, ...; Json keeps keys sorted, so the CSV
+    // column order does not depend on where they are inserted).
+    put_axes<D>(values, "center", center);
+    put_axes<D>(values, "momentum", momentum);
+    put_axes<D>(values, "contact_impulse", step_stats.contact_impulse);
+    put_angular(values, "contact_world_angular_impulse", step_stats.contact_world_angular_impulse);
 
     append_dynamic_diagnostics(values, sim);
     append_object_diagnostics(values, sim);
@@ -306,8 +375,8 @@ Json diagnostics(const Simulation &sim, double initial_energy) {
 /**
  * @brief Adapt simulation arrays to the fields exposed by the point-cloud viewer.
  */
-Frame current_frame(const Simulation &sim) {
-    Frame frame;
+template <int D> Frame<D> current_frame(const Simulation<D> &sim) {
+    Frame<D> frame;
     const auto &particles = sim.particles();
     frame.position = particles.position;
     frame.velocity = particles.velocity;
@@ -328,11 +397,11 @@ Frame current_frame(const Simulation &sim) {
 /**
  * @brief Load recorded point data while preserving stable particle order.
  */
-Frame read_frame(const std::filesystem::path &path, double time) {
+template <int D> Frame<D> read_frame(const std::filesystem::path &path, double time) {
     std::ifstream in(path);
     if (!in)
         throw std::runtime_error("Cannot open frame: " + path.string());
-    Frame frame;
+    Frame<D> frame;
     frame.time = time;
     std::string line;
     std::getline(in, line);
@@ -342,16 +411,25 @@ Frame read_frame(const std::filesystem::path &path, double time) {
         std::replace(line.begin(), line.end(), ',', ' ');
         std::istringstream row(line);
         std::size_t id;
-        double x, y, vx, vy, density, error, divergence, support, neighbors, boundaries;
-        if (!(row >> id >> x >> y >> vx >> vy >> density >> error >> divergence >> support >>
-              neighbors >> boundaries) ||
-            id != frame.position.size())
+        Vec<D> x, v;
+        double density, error, divergence, support, neighbors, boundaries;
+        bool ok = static_cast<bool>(row >> id);
+        for (int axis = 0; axis < D; ++axis)
+            ok = ok && static_cast<bool>(row >> x[axis]);
+        for (int axis = 0; axis < D; ++axis)
+            ok = ok && static_cast<bool>(row >> v[axis]);
+        ok = ok && static_cast<bool>(row >> density >> error >> divergence >> support >>
+                                     neighbors >> boundaries);
+        if (!ok || id != frame.position.size())
             throw std::runtime_error("Malformed frame row");
-        frame.position.emplace_back(x, y);
-        frame.velocity.emplace_back(vx, vy);
+        frame.position.push_back(x);
+        frame.velocity.push_back(v);
         frame.density_error.push_back(error);
         frame.divergence.push_back(divergence);
-        frame.speed.push_back(std::hypot(vx, vy));
+        if constexpr (D == 2)
+            frame.speed.push_back(std::hypot(v[0], v[1]));
+        else
+            frame.speed.push_back(std::hypot(v[0], v[1], v[2]));
         frame.neighbors.push_back(neighbors);
     }
     if (frame.position.empty())
@@ -369,22 +447,13 @@ Frame read_frame(const std::filesystem::path &path, double time) {
         // even when an impact occurred between their fluid-recording timestamps.
         if (saved.contains("contacts"))
             for (const auto &event : saved.at("contacts"))
-                frame.contacts.push_back(read_contact_event(event));
+                frame.contacts.push_back(read_contact_event<D>(event));
         for (const auto &record : saved.at("bodies")) {
-            RigidBody2D body;
+            RigidBody<D> body;
             if (record.at("body_index").get<std::size_t>() != frame.bodies.size())
                 throw std::runtime_error("Nonsequential body IDs in frame");
             body.id = record.at("id").get<std::string>();
-            body.position = {record.at("position").at(0).get<double>(), record.at("position").at(1).get<double>()};
-            body.angle = record.at("angle");
-            body.linear_velocity = {record.at("linear_velocity").at(0).get<double>(), record.at("linear_velocity").at(1).get<double>()};
-            body.angular_velocity = record.at("angular_velocity");
-
-            // Shape/material definitions remain authoritative in config.json.
-            // Only pose and velocity are needed from this per-frame state.
-            if (!body.position.allFinite() || !std::isfinite(body.angle) ||
-                !body.linear_velocity.allFinite() || !std::isfinite(body.angular_velocity))
-                throw std::runtime_error("Non-finite recorded body state");
+            read_body_pose(record, body);
             frame.bodies.push_back(body);
         }
     }
@@ -394,7 +463,8 @@ Frame read_frame(const std::filesystem::path &path, double time) {
 /**
  * @brief Initialize a new experiment directory and its reproducibility records.
  */
-Recorder::Recorder(const std::filesystem::path &directory, const Simulation &sim)
+template <int D>
+Recorder<D>::Recorder(const std::filesystem::path &directory, const Simulation<D> &sim)
     : directory_(directory), initial_energy_(sim.kinetic_energy() + sim.potential_energy()) {
     // A trailing separator gives path::parent_path() the run directory itself.
     // Strip separators before creating parents, preserving root paths and symlinks.
@@ -433,11 +503,12 @@ Recorder::Recorder(const std::filesystem::path &directory, const Simulation &sim
                      {"represented_area", sim.config().particle_volume() * sim.particles().position.size()},
                      // Effective boundary support is geometric; it is not solid mass.
                      {"smoothing_length", sim.config().support_radius / 2.0},
-                     {"units", "SI, 2D slice with configured depth; density is volumetric"},
+                     {"units", D == 2 ? "SI, 2D slice with configured depth; density is volumetric"
+                                      : "SI, 3D"},
                      {"viscosity", 0.0},
                      {"xsph_epsilon", sim.config().xsph_epsilon},
                      {"boundary_model", std::any_of(sim.config().objects.begin(), sim.config().objects.end(),
-                         [](const ObjectConfig &o) { return o.motion == BodyMotion::Kinematic; }) ?
+                         [](const ObjectConfig<D> &o) { return o.motion == BodyMotion::Kinematic; }) ?
                          "akinci2012_prescribed" : "akinci2012_static"},
                      {"boundary_target_spacing", sim.config().boundary_spacing},
                      {"boundary_inward_offset", sim.config().boundary_offset()}};
@@ -460,7 +531,8 @@ Recorder::Recorder(const std::filesystem::path &directory, const Simulation &sim
         for (std::size_t id = 0; id < sim.rigid_bodies().size(); ++id) {
             const auto &body = sim.rigid_bodies()[id];
             metadata["bodies"].push_back({{"body_index", id}, {"id", body.id},
-                {"motion", motion_name(body.motion)}, {"mass", body.mass}, {"inertia", body.inertia}});
+                {"motion", motion_name(body.motion)}, {"mass", body.mass},
+                {"inertia", inertia_json(body)}});
         }
         metadata["coupling"] = "boundary motion prescribed; reaction impulses recorded only";
         metadata["energy_scope"] = "historical energy fields: fluid only; coupled_*: fluid + dynamic bodies";
@@ -484,7 +556,7 @@ Recorder::Recorder(const std::filesystem::path &directory, const Simulation &sim
     metadata["fluid_object_entry_measurement"] = "outside-to-inside physical-center endpoints; not all swept crossings";
     metadata["frame_contacts"] = "all rigid contact events since previous saved frame; absolute event times";
     if (std::any_of(sim.rigid_bodies().begin(), sim.rigid_bodies().end(),
-                    [](const RigidBody2D &b) { return b.motion == BodyMotion::Dynamic; })) {
+                    [](const RigidBody<D> &b) { return b.motion == BodyMotion::Dynamic; })) {
         metadata["boundary_model"] = "akinci2012_dynamic_sequential";
         metadata["coupling"] = "sequential pressure coupling; dynamic response after both fluid solves";
     }
@@ -498,23 +570,32 @@ Recorder::Recorder(const std::filesystem::path &directory, const Simulation &sim
 /**
  * @brief Save particle fields at full precision and register the frame timestamp.
  */
-void Recorder::frame(const Simulation &sim) {
+template <int D> void Recorder<D>::frame(const Simulation<D> &sim) {
     std::ostringstream name;
     name << "frames/frame_" << std::setw(6) << std::setfill('0') << frame_count_++ << ".csv";
     std::ofstream out(directory_ / name.str());
     out.exceptions(std::ios::failbit | std::ios::badbit);
-    out << std::setprecision(17)
-        << "id,x,y,vx,vy,density,density_error,divergence,support,fluid_neighbors,boundary_"
-           "neighbors\n";
+    // Header: id, then x,y(,z), then vx,vy(,vz), then the scalar fields.
+    out << std::setprecision(17) << "id";
+    for (int axis = 0; axis < D; ++axis)
+        out << ',' << axis_name[axis];
+    for (int axis = 0; axis < D; ++axis)
+        out << ",v" << axis_name[axis];
+    out << ",density,density_error,divergence,support,fluid_neighbors,boundary_neighbors\n";
 
     // Each row is a stable particle ID with physical and neighborhood fields.
     const auto &p = sim.particles();
-    for (std::size_t i = 0; i < p.position.size(); ++i)
-        out << i << ',' << p.position[i].x() << ',' << p.position[i].y() << ',' << p.velocity[i].x()
-            << ',' << p.velocity[i].y() << ',' << sim.config().rest_density * p.density_ratio[i]
+    for (std::size_t i = 0; i < p.position.size(); ++i) {
+        out << i;
+        for (int axis = 0; axis < D; ++axis)
+            out << ',' << p.position[i][axis];
+        for (int axis = 0; axis < D; ++axis)
+            out << ',' << p.velocity[i][axis];
+        out << ',' << sim.config().rest_density * p.density_ratio[i]
             << ',' << p.density_ratio[i] - 1.0 << ',' << p.divergence[i] << ','
             << p.density_ratio[i] << ',' << sim.fluid_neighbors()[i].size() - 1 << ','
             << sim.boundary_neighbors()[i].size() << '\n';
+    }
 
     // Index by actual simulation time, which may differ from the requested frame cadence.
     frames_ << sim.time() << ',' << name.str() << '\n';
@@ -538,8 +619,8 @@ void Recorder::frame(const Simulation &sim) {
 /**
  * @brief Append a complete diagnostic row and update run-wide extrema and failure counts.
  */
-void Recorder::record(const Simulation &sim) {
-    const auto j = diagnostics(sim, initial_energy_);
+template <int D> void Recorder<D>::record(const Simulation<D> &sim) {
+    const Json j = diagnostics(sim, initial_energy_);
 
     // Complete per-step contact history is independent of fluid frame cadence.
     // Buffer events for replay only when frames are requested, avoiding growth in
@@ -652,7 +733,7 @@ void Recorder::record(const Simulation &sim) {
 /**
  * @brief Persist a final status and aggregate metrics from recorded samples.
  */
-Json Recorder::finish(const Simulation &sim, const std::string &error) {
+template <int D> Json Recorder<D>::finish(const Simulation<D> &sim, const std::string &error) {
     // A failed step may leave non-finite particle state; summarize the last CSV sample.
     const double final_energy = last_energy_;
     const double energy_change = final_energy - initial_energy_;
@@ -779,4 +860,11 @@ void print_run_summary(std::ostream &out, const Json &summary) {
          << " | max depth: " << summary.at("max_wall_penetration").get<double>() << " m\n";
     out << text.str();
 }
+
+// Explicit instantiation. Only D = 2 for now: the body pose helpers above
+// (body_pose_json, read_body_pose, rotational_kinetic_energy, ...) exist only in 2D.
+template Json diagnostics<2>(const Simulation<2> &, double);
+template Frame<2> current_frame<2>(const Simulation<2> &);
+template Frame<2> read_frame<2>(const std::filesystem::path &, double);
+template class Recorder<2>;
 } // namespace apple

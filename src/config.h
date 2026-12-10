@@ -17,16 +17,22 @@ using Json = nlohmann::json;
  * volume (spacing^D) and mass are derived from spacing; in 2D the mass also includes
  * the configured out-of-plane slice depth.
  * The JSON key "dimension" (default 2) must equal D.
- * Only Config<2> is compiled for now. Still 2D-only and to be decided for 3D later:
- * default tank/block (zero in 3D, i.e. required), slice_depth (2D concept), objects
- * (2D circle/rectangle), and the boundary sample budget in validate().
+ * Only Config<2> is compiled for now. Dimension-specific parts are 2D helper functions
+ * in config.cpp (object parsing/checks/JSON, the tank boundary sample budget); 3D
+ * versions come with 3D scenes. slice_depth is a 2D concept (unused for mass in 3D).
  */
+/** The "dimension" recorded in a JSON config file: 2 if the key is missing (every config
+ * written before 3D existed), else its integer value. Throws if it is not 2 or 3.
+ * Lets programs choose Config<2> or Config<3> before parsing the rest.
+ */
+int config_dimension(const std::filesystem::path &path);
+
 template <int D> struct Config {
 
     // Scene geometry and material properties.
     Box<D> tank = default_tank(), block = default_block();
     Vec<D> initial_velocity = Vec<D>::Zero(), gravity = default_gravity();
-    std::vector<ObjectConfig> objects; // One optional circle or rectangle, for now (2D).
+    std::vector<ObjectConfig<D>> objects; // At most one object (2D circle/rectangle for now).
     RigidContactSettings rigid_contact; // Object-tank only; no fluid-object fallback.
 
     // Sampling resolution and kernel support; support is distinct from particle spacing.

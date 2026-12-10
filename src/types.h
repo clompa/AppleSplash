@@ -63,6 +63,11 @@ inline double cross(const Vec2 &a, const Vec2 &b) {
 inline Vec3 cross(const Vec3 &a, const Vec3 &b) {
     return a.cross(b);
 }
+/** omega x r for a planar angular velocity omega (about z): omega * (-r_y, r_x).
+ * Used for rigid point velocities v = V + omega x r; in 3D cross(Vec3, Vec3) applies. */
+inline Vec2 cross(double omega, const Vec2 &r) {
+    return omega * Vec2(-r.y(), r.x());
+}
 
 /** Size of an angular quantity: |omega| in 2D, the vector norm in 3D. */
 inline double magnitude(double angular) {

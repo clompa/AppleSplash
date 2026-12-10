@@ -87,10 +87,10 @@ void sampling_density_test() {
 
 void material_independence_test() {
     Config<2> c;
-    const SceneBoundaries original(c);
+    const SceneBoundaries<2> original(c);
     c.rest_density *= 2.0;
     c.slice_depth *= 3.0;
-    const SceneBoundaries changed(c);
+    const SceneBoundaries<2> changed(c);
     // V_b depends only on geometry and kernel, not on density or slice depth.
     // Those material factors belong in physical mass / Psi, not normalization.
     check(original.samples().volume == changed.samples().volume,
@@ -108,7 +108,7 @@ void initial_density_report(const char *path) {
     for (double spacing : {0.01, 0.008, 0.005, 0.0025}) {
         Config<2> c;
         c.boundary_spacing = spacing;
-        Simulation sim(c);
+        Simulation<2> sim(c);
         const auto &v = sim.boundaries().volume;
         const auto &s = sim.particles().density_ratio;
         const auto bounds = std::minmax_element(v.begin(), v.end());

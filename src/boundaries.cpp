@@ -9,79 +9,68 @@
 #include <cmath>
 
 namespace apple {
-SceneBoundaries::SceneBoundaries(const Config<2> &config)
+template <int D>
+SceneBoundaries<D>::SceneBoundaries(const Config<D> &config)
     : support_radius_(config.support_radius) {
-    // The tank is one static body anchored at the physical lower-left corner.
-    RigidBody2D tank;
+    // The tank is one static body anchored at the physical lower(-left) corner.
+    RigidBody<D> tank;
     tank.position = config.tank.min;
-    append_body(tank, sample_tank_surface(config.tank.max - config.tank.min,
-                                         config.boundary_spacing, config.boundary_offset()));
+    append_body(tank, sample_tank_surface(Vec<D>(config.tank.max - config.tank.min),
+                                          config.boundary_spacing, config.boundary_offset()));
 
-    // Both analytic shapes use their physical center as local origin. Geometry
-    // selects samples; the SPH operators do not branch on shape or corner type.
-    for (const auto &object : config.objects) {
-        RigidBody2D body;
-        body.id = object.id;
-        body.shape = object.shape;
-        body.motion = object.motion;
-        body.position = object.position;
-        body.angle = object.angle;
-        body.radius = object.radius;
-        body.size = object.size;
-        body.linear_velocity = object.linear_velocity;
-        body.angular_velocity = object.angular_velocity;
-        const auto properties = mass_properties(object, config.slice_depth);
-        body.mass = properties.mass;
-        body.inertia = properties.inertia;
-        // Sampling is shape-specific; all subsequent motion and SPH work is shared.
-        append_body(body, object.shape == BodyShape::Circle ?
-            sample_circle_surface(object.radius, config.boundary_spacing, config.boundary_offset()) :
-            sample_rectangle_surface(object.size, config.boundary_spacing, config.boundary_offset()));
-    }
+    // Analytic shapes use their physical center as local origin. Geometry selects
+    // samples; the SPH operators do not branch on shape or corner type.
+    // initial_body and sample_object_surface are the dimension-specific helpers.
+    for (const auto &object : config.objects)
+        append_body(initial_body(object, config),
+                    sample_object_surface(object, config.boundary_spacing,
+                                          config.boundary_offset()));
 
     // Akinci Eq. 4 uses only boundary neighbors, with the same kernel as the fluid.
     // Nearby bodies participate together, including both edges at every corner.
     initial_bodies_ = bodies_;
-    rigid_world_ = std::make_unique<BulletRigidWorld>(config, bodies_);
+    rigid_world_ = std::make_unique<RigidWorld>(config, bodies_);
     synchronize_samples();
     samples_.volume = compute_boundary_volumes(samples_.position,
-                                              CubicSpline2D(config.support_radius));
+                                               CubicSpline<D>(config.support_radius));
 }
 
-void SceneBoundaries::append_body(const RigidBody2D &body, const Positions2 &local_positions) {
+template <int D>
+void SceneBoundaries<D>::append_body(const RigidBody<D> &body,
+                                     const Positions<D> &local_positions) {
     const std::size_t id = bodies_.size();
     bodies_.push_back(body);
 
-    // Apply x_world = center + R(angle)*x_local. Keep the unrotated tank path
+    // Apply x_world = center + R*x_local. Keep the unrotated tank path
     // identical to its original arithmetic for tank-only regression comparisons.
     for (const auto &local : local_positions) {
         samples_.local_position.push_back(local);
-        samples_.position.push_back(body.position + rotate(local, body.angle));
-        samples_.velocity.push_back(Vec2::Zero());
+        samples_.position.push_back(body.position + rotate_to_world(body, local));
+        samples_.velocity.push_back(Vec<D>::Zero());
         samples_.body_id.push_back(id);
     }
 }
 
-void SceneBoundaries::synchronize_samples() {
-    // Rigid kinematics: v_b = V + omega*(-r_y, r_x), with r in WORLD coordinates.
+template <int D> void SceneBoundaries<D>::synchronize_samples() {
+    // Rigid kinematics: v_b = V + omega x r, with r in WORLD coordinates
+    // (2D: omega * (-r_y, r_x)).
     for (std::size_t b = 0; b < samples_.position.size(); ++b) {
         const auto &body = bodies_[samples_.body_id[b]];
-        const Vec2 lever = rotate(samples_.local_position[b], body.angle);
+        const Vec<D> lever = rotate_to_world(body, samples_.local_position[b]);
         samples_.position[b] = body.position + lever;
-        samples_.velocity[b] = body.linear_velocity +
-                              body.angular_velocity * Vec2(-lever.y(), lever.x());
+        samples_.velocity[b] = body.linear_velocity + cross(body.angular_velocity, lever);
     }
 }
 
-SceneBoundaries::~SceneBoundaries() = default;
+template <int D> SceneBoundaries<D>::~SceneBoundaries() = default;
 
 /** Recompute combined Akinci V_b when relative boundary geometry changes. */
-void SceneBoundaries::normalize_samples() {
+template <int D> void SceneBoundaries<D>::normalize_samples() {
     synchronize_samples();
-    samples_.volume = compute_boundary_volumes(samples_.position, CubicSpline2D(support_radius_));
+    samples_.volume = compute_boundary_volumes(samples_.position, CubicSpline<D>(support_radius_));
 }
 
-void SceneBoundaries::set_time(double time) {
+template <int D> void SceneBoundaries<D>::set_time(double time) {
     bool moving = false;
     // The divergence projection sees the prescribed END pose, as before. Bullet
     // itself receives this trajectory during its later solid step. Dynamic poses
@@ -89,14 +78,13 @@ void SceneBoundaries::set_time(double time) {
     for (std::size_t id = 1; id < bodies_.size(); ++id) {
         const auto &initial = initial_bodies_[id];
         if (initial.motion != BodyMotion::Kinematic) continue;
-        bodies_[id].position = initial.position + time*initial.linear_velocity;
-        bodies_[id].angle = initial.angle + time*initial.angular_velocity;
+        advance_kinematic(bodies_[id], initial, time);
         moving = true;
     }
     if (moving) normalize_samples();
 }
 
-bool SceneBoundaries::predict_dynamics(const Vec2 &gravity, double dt) {
+template <int D> bool SceneBoundaries<D>::predict_dynamics(const Vec<D> &gravity, double dt) {
     bool dynamic = false;
     // This is a fluid-side velocity PREDICTION, not an update to Bullet. Starting
     // from its authoritative snapshot prevents gravity from being applied twice.
@@ -110,9 +98,10 @@ bool SceneBoundaries::predict_dynamics(const Vec2 &gravity, double dt) {
     return dynamic;
 }
 
-bool SceneBoundaries::finish_dynamics(const PressureReactions<2> &density,
-                                      const PressureReactions<2> &divergence, double dt,
-                                      RigidContactStats<2> &contact) {
+template <int D>
+bool SceneBoundaries<D>::finish_dynamics(const PressureReactions<D> &density,
+                                         const PressureReactions<D> &divergence, double dt,
+                                         RigidContactStats<D> &contact) {
     // Static-only scenes need no solid work. Kinematic scenes still step the
     // engine so it follows prescribed geometry and diagnoses solid intersections.
     const bool moving = std::any_of(bodies_.begin(), bodies_.end(), [](const auto &body) {
@@ -125,6 +114,10 @@ bool SceneBoundaries::finish_dynamics(const PressureReactions<2> &density,
     normalize_samples();
     return true;
 }
+
+// Explicit instantiation. Only D = 2 for now: the shape sampling, rotation and
+// rigid engine helpers exist only in 2D.
+template class SceneBoundaries<2>;
 
 template <int D>
 TankBoundaries<D>::TankBoundaries(const Config<D> &config)

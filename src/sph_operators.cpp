@@ -5,7 +5,7 @@
 
 namespace apple {
 template <int D>
-SphOperators<D>::SphOperators(const Config<D> &config, const BoundarySamples &boundaries)
+SphOperators<D>::SphOperators(const Config<D> &config, const BoundarySamples<D> &boundaries)
     : particle_volume_(config.particle_volume()), rest_density_(config.rest_density), mass_(config.mass()),
       kernel_(config.support_radius),
       fluid_grid_(config.support_radius), boundary_grid_(config.support_radius) {
@@ -13,7 +13,7 @@ SphOperators<D>::SphOperators(const Config<D> &config, const BoundarySamples &bo
 }
 
 template <int D>
-void SphOperators<D>::rebuild(Particles<D> &particles, const BoundarySamples &boundaries) {
+void SphOperators<D>::rebuild(Particles<D> &particles, const BoundarySamples<D> &boundaries) {
     const auto &positions = particles.position;
     const std::size_t particle_count = positions.size();
 
@@ -88,7 +88,7 @@ void SphOperators<D>::rebuild(Particles<D> &particles, const BoundarySamples &bo
 }
 
 template <int D>
-void SphOperators<D>::refresh_boundary_velocities(const BoundarySamples &boundaries) {
+void SphOperators<D>::refresh_boundary_velocities(const BoundarySamples<D> &boundaries) {
     boundary_velocities_ = boundaries.velocity;
     // "Any component nonzero", for any D (2D: same as v.x() != 0 || v.y() != 0).
     has_boundary_motion_ = std::any_of(boundary_velocities_.begin(), boundary_velocities_.end(),

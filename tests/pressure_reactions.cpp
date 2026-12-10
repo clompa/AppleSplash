@@ -25,7 +25,7 @@ Config<2> scene(BodyShape shape, double depth = 0.7) {
     c.slice_depth = depth;
     c.gravity = Vec2::Zero();
     // Physical dimensions and material stay independent of the boundary weights.
-    ObjectConfig object;
+    ObjectConfig<2> object;
     object.id = "obstacle";
     object.position = {0.2, 0.10};
     object.radius = 0.065;
@@ -67,7 +67,7 @@ void check_balance(const Particles<2> &before, const Particles<2> &after, double
 
 void signed_pair_reference(BodyShape shape, double depth) {
     const auto c = scene(shape, depth);
-    const SceneBoundaries boundaries(c);
+    const SceneBoundaries<2> boundaries(c);
     const auto &samples = boundaries.samples();
     Particles<2> p;
     p.position = {{0.17, 0.025}, {0.24, 0.035}, {0.29, 0.10}, {0.14, 0.17}};
@@ -127,7 +127,7 @@ void signed_pair_reference(BodyShape shape, double depth) {
 
 void solver_warm_start(BodyShape shape, bool density) {
     const auto c = scene(shape);
-    const SceneBoundaries boundaries(c);
+    const SceneBoundaries<2> boundaries(c);
     Particles<2> initial;
     initial.position = {{0.285, 0.10}};
     initial.velocity = {{-10, -0.2}};
@@ -177,7 +177,7 @@ void step_budgets_and_recording() {
         c.duration = 0.003;
         c.divergence_correction = divergence;
         c.write_frames = false; // Reaction cadence must not depend on fluid frames.
-        Simulation sim(c);
+        Simulation<2> sim(c);
         for (std::size_t i = 0; i < sim.particles().position.size(); ++i)
             sim.particles().velocity[i] = -2.0*(sim.particles().position[i]-Vec2(0.5, 0.5));
 
@@ -185,7 +185,7 @@ void step_budgets_and_recording() {
             ("apple_reactions_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
         std::vector<Vec2> recorded_impulses = {Vec2::Zero()};
         {
-            Recorder recorder(dir, sim);
+            Recorder<2> recorder(dir, sim);
             recorder.record(sim);
             while (!sim.finished()) {
                 const auto before = sim.particles();
@@ -245,7 +245,7 @@ void disabled_pressure_contact() {
     c.block = {{0.2, 0.2}, {0.3, 0.3}};
     c.gravity = Vec2::Zero();
     c.divergence_correction = false;
-    Simulation sim(c);
+    Simulation<2> sim(c);
     sim.particles().position = {{0.2, 0.0}};
     sim.particles().velocity = {{0, -1}};
     sim.refresh_geometry();

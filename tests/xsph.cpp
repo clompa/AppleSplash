@@ -31,7 +31,7 @@ Config<2> scene() {
 
 struct Patch {
     Config<2> config;
-    SceneBoundaries walls;
+    SceneBoundaries<2> walls;
     Particles<2> particles;
     SphOperators<2> operators;
     explicit Patch(const Config<2> &c, Positions2 positions = {})
@@ -223,7 +223,7 @@ void simulation_uses_epsilon() {
         Config<2> run_config = c;
         if (set)
             run_config.xsph_epsilon = epsilon;
-        Simulation sim(run_config);
+        Simulation<2> sim(run_config);
         // Shear: velocity varies with height, so XSPH has something to smooth.
         for (std::size_t i = 0; i < sim.particles().velocity.size(); ++i)
             sim.particles().velocity[i].x() = 2.0 * (sim.particles().position[i].y() - 0.5);

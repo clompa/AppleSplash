@@ -33,7 +33,7 @@ Config<2> scene() {
  */
 Positions2 paper_iteration(const Config<2> &c, const Particles<2> &p, double dt, bool density,
                           std::vector<double> *stiffness = nullptr,
-                          const BoundarySamples *boundary = nullptr) {
+                          const BoundarySamples<2> *boundary = nullptr) {
     const std::size_t n = p.position.size();
     CubicSpline2D kernel(c.support_radius);
     const double mass = c.mass() / c.slice_depth;
@@ -86,7 +86,7 @@ void literal_paper_test() {
         for (double dt : {0.001, 0.0005}) {
             auto c = scene();
             c.slice_depth = 0.7; // Mass convention must not accidentally depend on slice depth.
-            Simulation sim(c);
+            Simulation<2> sim(c);
             for (auto &x : sim.particles().position)
                 x = Vec2(0.55, 0.55) + 0.98 * (x - Vec2(0.55, 0.55));
             for (std::size_t i = 0; i < sim.particles().velocity.size(); ++i)
@@ -132,7 +132,7 @@ void static_boundary_paper_test() {
                 // have a nonzero correction. This is not a production placement.
                 c.boundary_offset_ratio = 0.5;
                 c.slice_depth = depth;
-                Simulation initial(c);
+                Simulation<2> initial(c);
                 auto original = initial.particles();
                 const auto boundary = initial.boundaries();
                 for (std::size_t i = 0; i < original.velocity.size(); ++i)
@@ -182,7 +182,7 @@ void static_boundary_paper_test() {
 void static_boundary_floor_test() {
     auto c = scene();
     const CubicSpline2D kernel(c.support_radius);
-    BoundarySamples boundary;
+    BoundarySamples<2> boundary;
     boundary.position = {{0.5 + c.support_radius - 1e-6, 0.5}};
     boundary.local_position = boundary.position;
     boundary.velocity = {Vec2::Zero()};
@@ -212,7 +212,7 @@ void static_boundary_floor_test() {
 
 void sparse_and_singular_test() {
     const auto c = scene();
-    BoundarySamples empty;
+    BoundarySamples<2> empty;
     SphOperators<2> geometry(c, empty);
     Particles<2> p;
     p.position = {{0.5, 0.5}, {0.5 + c.support_radius - 1e-6, 0.5}};
@@ -254,7 +254,7 @@ void warm_start_test() {
     for (bool density : {false, true}) {
         auto c = scene();
         c.warm_start = true;
-        Simulation sim(c);
+        Simulation<2> sim(c);
         for (auto &x : sim.particles().position)
             x = Vec2(.55, .55) + .98 * (x - Vec2(.55, .55));
         sim.refresh_geometry();
@@ -296,7 +296,7 @@ void warm_timestep_and_separation_test() {
     for (bool density : {false, true}) {
         auto c = scene();
         c.warm_start = true;
-        Simulation sim(c);
+        Simulation<2> sim(c);
         for (auto &x : sim.particles().position)
             x = Vec2(.55, .55) + .98 * (x - Vec2(.55, .55));
         for (std::size_t i = 0; i < sim.particles().position.size(); ++i)
@@ -375,7 +375,7 @@ void warm_timestep_and_separation_test() {
 // amplify the old stiffness by many orders of magnitude, despite small residuals.
 void changing_support_warm_test() {
     auto c = scene();
-    BoundarySamples empty;
+    BoundarySamples<2> empty;
     Particles<2> p;
     p.position = {{.5, .5}, {.5 + c.support_radius - 1e-6, .5}};
     p.velocity = {{1, 0}, {-1, 0}};

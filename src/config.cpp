@@ -69,8 +69,9 @@ std::size_t count(double length, double spacing) {
 }
 
 /** Parse physical geometry and initial motion; reject unsupported fields per shape.
- * Objects are 2D (circle/rectangle) until 3D rigid bodies exist. */
-ObjectConfig parse_object(const Json &j) {
+ * Dimension-specific: only the 2D version (circle/rectangle) exists so far. */
+template <int D> ObjectConfig<D> parse_object(const Json &j);
+template <> ObjectConfig<2> parse_object<2>(const Json &j) {
     const auto shape = j.at("shape").get<std::string>();
     const auto motion = j.value("motion", "static");
     if (shape != "circle" && shape != "rectangle")
@@ -85,7 +86,7 @@ ObjectConfig parse_object(const Json &j) {
                  "linear_velocity", "angular_velocity"});
 
     // Dimensions and material are explicit; omitted pose rates default to zero.
-    ObjectConfig object;
+    ObjectConfig<2> object;
     object.shape = shape == "circle" ? BodyShape::Circle : BodyShape::Rectangle;
     object.motion = motion == "static" ? BodyMotion::Static :
                     motion == "kinematic" ? BodyMotion::Kinematic : BodyMotion::Dynamic;
@@ -102,7 +103,100 @@ ObjectConfig parse_object(const Json &j) {
     object.angular_velocity = j.value("angular_velocity", 0.0);
     return object;
 }
+
+void require(bool condition, const char *message) {
+    if (!condition)
+        throw std::runtime_error(message);
+}
+bool positive(double v) { return std::isfinite(v) && v > 0.0; }
+
+/** Tank boundary sample intervals, bounded before any allocation.
+ * Dimension-specific: 2D counts the bottom edge and the two side edges. */
+double tank_sample_budget(const Vec2 &tank_size, double boundary_spacing, double offset) {
+    return std::ceil((tank_size.x() + 2.0 * offset) / boundary_spacing) +
+           2.0 * std::ceil((tank_size.y() + offset) / boundary_spacing);
+}
+
+/** Checks of one 2D object; adds its boundary samples to the budget. */
+void validate_object(const ObjectConfig<2> &object, const Config<2> &config,
+                     double &boundary_intervals) {
+    require(!object.id.empty() && object.id != "tank", "Object ID must be nonempty and not tank");
+    require(object.position.allFinite() && std::isfinite(object.angle), "Non-finite object pose");
+    require(positive(object.density), "Invalid object material density");
+    require(object.shape == BodyShape::Circle || object.shape == BodyShape::Rectangle,
+            "Unsupported object shape");
+    require(object.motion == BodyMotion::Static || object.motion == BodyMotion::Kinematic ||
+                object.motion == BodyMotion::Dynamic,
+            "Unsupported object motion");
+    require(object.linear_velocity.allFinite() && std::isfinite(object.angular_velocity),
+            "Non-finite object velocity");
+    require(object.motion != BodyMotion::Static ||
+                (object.linear_velocity.isZero(0.0) && object.angular_velocity == 0.0),
+            "Static objects require zero linear and angular velocities");
+
+    // Count the combined sample budget before allocations. Circle and rectangle
+    // samples share the global offset; neither physical shape may collapse.
+    const double offset = config.boundary_offset(), spacing = config.boundary_spacing;
+    if (object.shape == BodyShape::Circle) {
+        require(positive(object.radius) && object.radius > offset,
+                "Circle radius must exceed boundary inward offset");
+        boundary_intervals += std::max(3.0, std::ceil(2.0 * std::acos(-1.0) *
+                                  (object.radius - offset) / spacing));
+    } else {
+        require(object.size.allFinite() && (object.size.array() > 2.0 * offset).all(),
+                "Both rectangle dimensions must exceed twice the boundary offset");
+        const Vec2 inset = object.size - Vec2::Constant(2.0 * offset);
+        boundary_intervals += 2.0 * std::ceil(inset.x() / spacing) +
+                              2.0 * std::ceil(inset.y() / spacing);
+    }
+
+    // Physical mass/inertia must remain representable, independently of V_b.
+    const auto properties = mass_properties(object, config.slice_depth);
+    require(positive(properties.mass) && positive(properties.inertia),
+            "Object mass and inertia must be positive and finite");
+
+    // Only finite wall segments are solid; the top is open. This checks the
+    // INITIAL pose, not future collisions along a prescribed trajectory.
+    const auto &tank = config.tank;
+    const Vec2 bottom_right(tank.max.x(), tank.min.y());
+    const Vec2 top_left(tank.min.x(), tank.max.y());
+    require(!object_penetrates_segment(object, tank.min, bottom_right) &&
+                !object_penetrates_segment(object, tank.min, top_left) &&
+                !object_penetrates_segment(object, bottom_right, tank.max),
+            "Initial object penetrates a finite tank wall");
+}
+
+/** Rerunnable JSON description of one 2D object. */
+Json object_json(const ObjectConfig<2> &object) {
+    Json definition = {
+        {"id", object.id},
+        {"shape", object.shape == BodyShape::Circle ? "circle" : "rectangle"},
+        {"motion", motion_name(object.motion)},
+        {"position", json_array(object.position)}, {"density", object.density},
+        {"angle", object.angle}, {"linear_velocity", json_array(object.linear_velocity)},
+        {"angular_velocity", object.angular_velocity}};
+    if (object.shape == BodyShape::Circle)
+        definition["radius"] = object.radius;
+    else
+        definition["size"] = json_array(object.size);
+    return definition;
+}
 } // namespace
+
+int config_dimension(const std::filesystem::path &path) {
+    std::ifstream in(path);
+    if (!in)
+        throw std::runtime_error("Cannot open config: " + path.string());
+    Json j;
+    in >> j;
+    if (!j.is_object() || !j.contains("dimension"))
+        return 2;
+    const auto &dimension = j.at("dimension");
+    if (!dimension.is_number_integer() ||
+        (dimension.get<int>() != 2 && dimension.get<int>() != 3))
+        throw std::runtime_error("dimension must be the integer 2 or 3");
+    return dimension.get<int>();
+}
 
 /**
  * @brief Read a configuration file and delegate semantic validation to parse().
@@ -153,7 +247,7 @@ template <int D> Config<D> Config<D>::parse(const Json &input) {
             if (!objects.is_array() || objects.size() > 1)
                 throw std::runtime_error("scene.objects must be an array with at most one object");
             for (const auto &object : objects)
-                config.objects.push_back(parse_object(object));
+                config.objects.push_back(parse_object<D>(object));
         }
     }
 
@@ -308,12 +402,6 @@ template <int D> std::size_t Config<D>::particle_count() const {
  * @brief Check geometry and numerical assumptions required by the reference solver.
  */
 template <int D> void Config<D>::validate() const {
-    auto require = [](bool condition, const char *message) {
-        if (!condition)
-            throw std::runtime_error(message);
-    };
-    auto positive = [](double v) { return std::isfinite(v) && v > 0.0; };
-
     // Geometry must be finite, nonempty, and contained in the tank initially.
     require(tank.min.allFinite() && tank.max.allFinite() && block.min.allFinite() &&
                 block.max.allFinite(),
@@ -341,11 +429,8 @@ template <int D> void Config<D>::validate() const {
             "Boundary inward offset must be positive and smaller than kernel support");
 
     // Bound candidate allocations before generating either surface or fluid samples.
-    // This sample budget counts the 2D tank outline; a 3D budget (tank faces) comes later.
-    const Vec2 tank_size = tank.max - tank.min;
     double boundary_intervals =
-        std::ceil((tank_size.x() + 2.0 * boundary_offset()) / boundary_spacing) +
-        2.0 * std::ceil((tank_size.y() + boundary_offset()) / boundary_spacing);
+        tank_sample_budget(Vec<D>(tank.max - tank.min), boundary_spacing, boundary_offset());
     require(std::isfinite(boundary_intervals) && boundary_intervals + 1 <= 1000000,
             "Boundary sampling exceeds one million samples");
     require((block.max - block.min).maxCoeff() / spacing < 100000 &&
@@ -360,50 +445,8 @@ template <int D> void Config<D>::validate() const {
     // Physical geometry is distinct from the inward sample ring. Material density
     // sets physical mass/inertia and must not scale SPH support weights.
     require(objects.size() <= 1, "Only one object is supported initially");
-    for (const auto &object : objects) {
-        require(!object.id.empty() && object.id != "tank", "Object ID must be nonempty and not tank");
-        require(object.position.allFinite() && std::isfinite(object.angle), "Non-finite object pose");
-        require(positive(object.density), "Invalid object material density");
-        require(object.shape == BodyShape::Circle || object.shape == BodyShape::Rectangle,
-                "Unsupported object shape");
-        require(object.motion == BodyMotion::Static || object.motion == BodyMotion::Kinematic ||
-                    object.motion == BodyMotion::Dynamic,
-                "Unsupported object motion");
-        require(object.linear_velocity.allFinite() && std::isfinite(object.angular_velocity),
-                "Non-finite object velocity");
-        require(object.motion != BodyMotion::Static ||
-                    (object.linear_velocity.isZero(0.0) && object.angular_velocity == 0.0),
-                "Static objects require zero linear and angular velocities");
-
-        // Count the combined sample budget before allocations. Circle and rectangle
-        // samples share the global offset; neither physical shape may collapse.
-        if (object.shape == BodyShape::Circle) {
-            require(positive(object.radius) && object.radius > boundary_offset(),
-                    "Circle radius must exceed boundary inward offset");
-            boundary_intervals += std::max(3.0, std::ceil(2.0 * std::acos(-1.0) *
-                                      (object.radius - boundary_offset()) / boundary_spacing));
-        } else {
-            require(object.size.allFinite() && (object.size.array() > 2.0 * boundary_offset()).all(),
-                    "Both rectangle dimensions must exceed twice the boundary offset");
-            const Vec2 inset = object.size - Vec2::Constant(2.0 * boundary_offset());
-            boundary_intervals += 2.0 * std::ceil(inset.x() / boundary_spacing) +
-                                  2.0 * std::ceil(inset.y() / boundary_spacing);
-        }
-
-        // Physical mass/inertia must remain representable, independently of V_b.
-        const auto properties = mass_properties(object, slice_depth);
-        require(positive(properties.mass) && positive(properties.inertia),
-                "Object mass and inertia must be positive and finite");
-
-        // Only finite wall segments are solid; the top is open. This checks the
-        // INITIAL pose, not future collisions along a prescribed trajectory.
-        const Vec2 bottom_right(tank.max.x(), tank.min.y());
-        const Vec2 top_left(tank.min.x(), tank.max.y());
-        require(!object_penetrates_segment(object, tank.min, bottom_right) &&
-                    !object_penetrates_segment(object, tank.min, top_left) &&
-                    !object_penetrates_segment(object, bottom_right, tank.max),
-                "Initial object penetrates a finite tank wall");
-    }
+    for (const auto &object : objects)
+        validate_object(object, *this, boundary_intervals);
     require(std::isfinite(boundary_intervals) && boundary_intervals + 1 <= 1000000,
             "Combined boundary sampling exceeds one million samples");
     const auto retained_count = particle_count();
@@ -502,25 +545,13 @@ template <int D> Json Config<D>::json() const {
     // actual later poses; replay must not infer moving geometry from this alone.
     if (!objects.empty()) {
         j["scene"]["objects"] = Json::array();
-        for (const auto &object : objects) {
-            Json definition = {
-                {"id", object.id},
-                {"shape", object.shape == BodyShape::Circle ? "circle" : "rectangle"},
-                {"motion", motion_name(object.motion)},
-                {"position", json_array(object.position)}, {"density", object.density},
-                {"angle", object.angle}, {"linear_velocity", json_array(object.linear_velocity)},
-                {"angular_velocity", object.angular_velocity}};
-            if (object.shape == BodyShape::Circle)
-                definition["radius"] = object.radius;
-            else
-                definition["size"] = json_array(object.size);
-            j["scene"]["objects"].push_back(definition);
-        }
+        for (const auto &object : objects)
+            j["scene"]["objects"].push_back(object_json(object));
     }
     return j;
 }
 
-// Explicit instantiation. Only D = 2 for now: objects, the initial fluid sampling
-// (particle_count) and the boundary sample budget in validate() are still 2D.
+// Explicit instantiation. Only D = 2 for now: the object helpers and the tank sample
+// budget above exist only in 2D, and the initial fluid sampling is compiled for 2D.
 template struct Config<2>;
 } // namespace apple

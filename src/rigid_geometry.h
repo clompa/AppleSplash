@@ -2,14 +2,23 @@
 #include "object_config.h"
 
 namespace apple {
+/** 2D rigid-shape geometry. Generic (dimension-independent) code calls these by
+ * overloading on the 2D argument types; 3D versions are added with 3D bodies. */
+
 /** Counterclockwise rigid rotation; angle is in radians. */
 Vec2 rotate(const Vec2 &local, double angle);
+/** Body-local vector (e.g. sample offset) rotated into world orientation. */
+Vec2 rotate_to_world(const RigidBody2D &body, const Vec2 &local);
+/** Prescribed (kinematic) pose at absolute time: initial pose + time * velocities. */
+void advance_kinematic(RigidBody2D &body, const RigidBody2D &initial, double time);
+/** The configured object moved to a body's current pose (shape data unchanged). */
+ObjectConfig<2> object_at_pose(ObjectConfig<2> object, const RigidBody2D &body);
 /** Four physical corners, counterclockwise, centered on the local origin. */
 Positions2 rectangle_corners(const Vec2 &size);
 /** Signed distance to the physical solid: negative inside, positive outside. */
-double object_distance(const Vec2 &point, const ObjectConfig &object);
+double object_distance(const Vec2 &point, const ObjectConfig<2> &object);
 /** Initial overlap with a finite wall segment; tangency is allowed. */
-bool object_penetrates_segment(const ObjectConfig &object, const Vec2 &a, const Vec2 &b);
+bool object_penetrates_segment(const ObjectConfig<2> &object, const Vec2 &a, const Vec2 &b);
 /** Physical outline in world coordinates, for viewing and geometry diagnostics. */
 Positions2 body_outline(const RigidBody2D &body);
 } // namespace apple

@@ -9,48 +9,58 @@
 namespace apple {
 template <int D> struct Config;
 class BulletRigidWorld;
+
+/** The rigid-body engine adapter used in dimension D: Bullet's planar setup in 2D.
+ * A 3D adapter is added with 3D rigid bodies (RigidWorldOf<3> is not defined yet).
+ */
+template <int D> struct RigidWorldOf;
+template <> struct RigidWorldOf<2> { using type = BulletRigidWorld; };
+
 /** Shared sample data, indexed by stable sample ID; all arrays have equal size.
  * Body-local positions remain fixed on a rigid body. World positions/velocities
  * are derived from its current rigid pose and velocities.
  * Akinci effective volumes describe boundary support, independently of body mass.
  */
-struct BoundarySamples {
-    Positions2 local_position;       // Relative to the owning body's origin [m].
-    Positions2 position;             // World positions read by SPH and the viewer [m].
-    Positions2 velocity;             // V + omega cross world lever arm [m/s].
-    // Akinci V_b: effective area [m²] with our 2D kernel; volume [m³] in future 3D.
+template <int D> struct BoundarySamples {
+    Positions<D> local_position;     // Relative to the owning body's origin [m].
+    Positions<D> position;           // World positions read by SPH and the viewer [m].
+    Positions<D> velocity;           // V + omega cross world lever arm [m/s].
+    // Akinci V_b: effective area [m²] with the 2D kernel; volume [m³] in 3D.
     std::vector<double> volume;
     std::vector<std::size_t> body_id; // Index into the owning body array.
 };
 
-/** SPH sample owner and read-only rigid snapshots. Shapes determine local geometry;
- * normalization and all fluid pressure operators use one combined sample set.
+/** SPH sample owner and read-only rigid snapshots, in D dimensions. Shapes determine
+ * local geometry; normalization and all fluid pressure operators use one combined
+ * sample set. Shape sampling, rotation and the rigid engine are dimension-specific
+ * helpers (2D only for now), so only SceneBoundaries<2> is compiled.
  */
-class SceneBoundaries {
+template <int D> class SceneBoundaries {
   public:
-    explicit SceneBoundaries(const Config<2> &config);
+    explicit SceneBoundaries(const Config<D> &config);
     ~SceneBoundaries();
-    const BoundarySamples &samples() const { return samples_; }
-    const std::vector<RigidBody2D> &bodies() const { return bodies_; }
+    const BoundarySamples<D> &samples() const { return samples_; }
+    const std::vector<RigidBody<D>> &bodies() const { return bodies_; }
     /** Advance prescribed poses to absolute simulation time; synchronize samples
      * and recompute combined normalization. Call between, never inside, solves.
      */
     void set_time(double time);
     /** Predict SPH boundary velocities only; Bullet applies physical gravity later. */
-    bool predict_dynamics(const Vec2 &gravity, double dt);
+    bool predict_dynamics(const Vec<D> &gravity, double dt);
     /** Apply reactions and step Bullet only AFTER both fluid stages. */
-    bool finish_dynamics(const PressureReactions<2> &density,
-                         const PressureReactions<2> &divergence, double dt,
-                         RigidContactStats<2> &contact);
+    bool finish_dynamics(const PressureReactions<D> &density,
+                         const PressureReactions<D> &divergence, double dt,
+                         RigidContactStats<D> &contact);
 
   private:
-    std::vector<RigidBody2D> bodies_;
-    BoundarySamples samples_;
-    std::vector<RigidBody2D> initial_bodies_;
+    using RigidWorld = typename RigidWorldOf<D>::type;
+    std::vector<RigidBody<D>> bodies_;
+    BoundarySamples<D> samples_;
+    std::vector<RigidBody<D>> initial_bodies_;
     double support_radius_;
-    std::unique_ptr<BulletRigidWorld> rigid_world_; // Physical rigid state lives in Bullet.
+    std::unique_ptr<RigidWorld> rigid_world_; // Physical rigid state lives in the engine.
     void normalize_samples();
-    void append_body(const RigidBody2D &body, const Positions2 &local_positions);
+    void append_body(const RigidBody<D> &body, const Positions<D> &local_positions);
     void synchronize_samples();
 };
 

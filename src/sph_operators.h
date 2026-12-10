@@ -15,14 +15,14 @@ namespace apple {
  */
 template <int D> class SphOperators {
   public:
-    explicit SphOperators(const Config<D> &config, const BoundarySamples &boundaries);
-    void rebuild(Particles<D> &particles, const BoundarySamples &boundaries);
+    explicit SphOperators(const Config<D> &config, const BoundarySamples<D> &boundaries);
+    void rebuild(Particles<D> &particles, const BoundarySamples<D> &boundaries);
     /** Refresh prescribed velocities without rebuilding position-dependent data.
      * Fluid/boundary positions, sample identities and boundary weights must be
      * unchanged since rebuild(). Does not update particle rates; call update_rates()
      * before reading them (the density solver does this before its first residual).
      */
-    void refresh_boundary_velocities(const BoundarySamples &boundaries);
+    void refresh_boundary_velocities(const BoundarySamples<D> &boundaries);
     /** Eq. 6: compute (D rho/Dt)/rho0 [1/s], compression positive; divergence=-rate/s. */
     void update_rates(Particles<D> &particles) const;
     /** Symmetric pressure update: v_i -= c_i G_i + sum_j c_j g_ij.

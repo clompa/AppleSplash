@@ -172,19 +172,19 @@ void contact_records_and_containment() {
     c.duration = 0.35;
     c.initial_dt = c.max_dt = 0.001;
     c.frame_interval = 0.02;
-    ObjectConfig object;
+    ObjectConfig<2> object;
     object.id = "drop";
     object.motion = BodyMotion::Dynamic;
     object.position = {0.7, 0.3};
     object.radius = 0.06;
     object.density = 1000;
     c.objects.push_back(object);
-    Simulation sim(c);
+    Simulation<2> sim(c);
     const auto path = std::filesystem::temp_directory_path() /
         ("apple_contact_record_"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     std::size_t expected_events = 0;
     {
-        Recorder recorder(path, sim);
+        Recorder<2> recorder(path, sim);
         recorder.record(sim);
         while (!sim.finished()) {
             sim.step();
@@ -204,7 +204,7 @@ void contact_records_and_containment() {
     while (std::getline(index, line)) {
         const auto comma = line.find(',');
         const double time = std::stod(line.substr(0, comma));
-        const auto frame = read_frame(path / line.substr(comma+1), time);
+        const auto frame = read_frame<2>(path / line.substr(comma+1), time);
         for (const auto &event : frame.contacts) {
             check(event.time >= previous_time-1e-12 && event.time <= time+1e-12, "replay contact timing");
             near(event.impulse.dot(event.normal), event.impulse.norm(), "recorded normal impulse");
@@ -236,7 +236,7 @@ void contact_records_and_containment() {
     // Diagnostic geometry detects an inside center without moving it. This is
     // intentionally NOT a new fluid-object constraint or a particle deletion.
     c.objects[0].motion = BodyMotion::Static;
-    Simulation observed(c);
+    Simulation<2> observed(c);
     observed.particles().position[0] = object.position;
     observed.refresh_geometry();
     const auto before = observed.particles().position;

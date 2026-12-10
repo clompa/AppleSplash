@@ -41,7 +41,7 @@ void audit(bool corner, double boundary_spacing, double depth, bool with_circle 
         }
     }
     c.validate();
-    const SceneBoundaries walls(c);
+    const SceneBoundaries<2> walls(c);
     const auto &boundary = walls.samples();
     Particles<2> p;
     p.position = sample_initial_fluid(c);

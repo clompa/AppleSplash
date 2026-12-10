@@ -15,7 +15,7 @@ namespace {
 /**
  * @brief Register one point-cloud frame and its scalar/vector inspection fields.
  */
-void display(const apple::Frame &f, double spacing) {
+void display(const apple::Frame<2> &f, double spacing) {
     auto *cloud = polyscope::registerPointCloud2D("water", f.position);
     cloud->setPointRadius(0.45 * spacing, false);
     cloud->setPointColor({0.1f, 0.45f, 0.85f});
@@ -29,7 +29,7 @@ void display(const apple::Frame &f, double spacing) {
 /**
  * @brief Draw physical geometry separately from the inward SPH support samples.
  */
-std::vector<apple::RigidBody2D> frame_bodies(const apple::Simulation &sim, const apple::Frame &frame) {
+std::vector<apple::RigidBody2D> frame_bodies(const apple::Simulation<2> &sim, const apple::Frame<2> &frame) {
     auto bodies = sim.rigid_bodies();
     if (frame.bodies.empty()) {
         for (const auto &body : bodies)
@@ -52,7 +52,7 @@ std::vector<apple::RigidBody2D> frame_bodies(const apple::Simulation &sim, const
     return bodies;
 }
 
-void geometry(const apple::Simulation &sim, const apple::Frame &frame, bool show_samples) {
+void geometry(const apple::Simulation<2> &sim, const apple::Frame<2> &frame, bool show_samples) {
     const auto &c = sim.config();
     const auto bodies = frame_bodies(sim, frame);
     if (show_samples) {
@@ -163,7 +163,7 @@ int main(int argc, char **argv) {
             return apple::Config<2>::parse(saved);
         };
         const auto c = load_config();
-        auto sim = std::make_unique<apple::Simulation>(c);
+        auto sim = std::make_unique<apple::Simulation<2>>(c);
         std::vector<std::pair<double, std::filesystem::path>> frames;
 
         // Replay reads the saved physical timestamps instead of advancing the solver.
@@ -209,7 +209,7 @@ int main(int argc, char **argv) {
         int frame = 0, steps_per_refresh = 10;
         bool playing = false;
         std::string error;
-        auto current = replay ? apple::read_frame(frames[0].second, frames[0].first)
+        auto current = replay ? apple::read_frame<2>(frames[0].second, frames[0].first)
                               : apple::current_frame(*sim);
         display(current, c.spacing);
         geometry(*sim, current, !replay || recorded_surface_samples);
@@ -255,7 +255,7 @@ int main(int argc, char **argv) {
                 ImGui::SliderInt("Steps per refresh", &steps_per_refresh, 1, 100);
                 const bool single = ImGui::Button("Single step");
                 if (ImGui::Button("Reset")) {
-                    sim = std::make_unique<apple::Simulation>(c);
+                    sim = std::make_unique<apple::Simulation<2>>(c);
                     playing = false;
                     changed = true;
                     error.clear();
@@ -295,7 +295,7 @@ int main(int argc, char **argv) {
             if (!error.empty())
                 ImGui::TextWrapped("Error: %s", error.c_str());
             if (changed) {
-                current = replay ? apple::read_frame(frames[frame].second, frames[frame].first)
+                current = replay ? apple::read_frame<2>(frames[frame].second, frames[frame].first)
                                  : apple::current_frame(*sim);
                 display(current, c.spacing);
                 geometry(*sim, current, !replay || recorded_surface_samples);
@@ -308,7 +308,7 @@ int main(int argc, char **argv) {
                 sim->step();
                 current = apple::current_frame(*sim);
             } else {
-                current = apple::read_frame(frames.back().second, frames.back().first);
+                current = apple::read_frame<2>(frames.back().second, frames.back().first);
             }
             display(current, c.spacing);
             geometry(*sim, current, !replay || recorded_surface_samples);

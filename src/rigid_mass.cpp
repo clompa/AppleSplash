@@ -1,9 +1,10 @@
 #include "rigid_mass.h"
+#include "config.h"
 #include <cmath>
 #include <stdexcept>
 
 namespace apple {
-MassProperties2D mass_properties(const ObjectConfig &object, double slice_depth) {
+MassProperties2D mass_properties(const ObjectConfig<2> &object, double slice_depth) {
     double mass, inertia;
     if (object.shape == BodyShape::Circle) {
         // A disk extruded into a cylinder: M=rho*pi*r²*b, I=M*r²/2.
@@ -17,6 +18,23 @@ MassProperties2D mass_properties(const ObjectConfig &object, double slice_depth)
         throw std::invalid_argument("Mass properties require a circle or rectangle");
     }
     return {mass, inertia};
+}
+
+RigidBody2D initial_body(const ObjectConfig<2> &object, const Config<2> &config) {
+    RigidBody2D body;
+    body.id = object.id;
+    body.shape = object.shape;
+    body.motion = object.motion;
+    body.position = object.position;
+    body.angle = object.angle;
+    body.radius = object.radius;
+    body.size = object.size;
+    body.linear_velocity = object.linear_velocity;
+    body.angular_velocity = object.angular_velocity;
+    const auto properties = mass_properties(object, config.slice_depth);
+    body.mass = properties.mass;
+    body.inertia = properties.inertia;
+    return body;
 }
 
 } // namespace apple

@@ -1,9 +1,11 @@
 #include "scene_initialization.h"
 #include "config.h"
 #include "rigid_geometry.h"
+#include <array>
 
 namespace apple {
-bool initial_fluid_position_allowed(const Vec2 &position, const Config<2> &config) {
+template <int D>
+bool initial_fluid_position_allowed(const Vec<D> &position, const Config<D> &config) {
     // Fluid centers start outside the solid plus a half-cell clearance. This is
     // an initialization convention, not a pressure law or a runtime collision fix.
     for (const auto &object : config.objects) {
@@ -19,31 +21,51 @@ bool initial_fluid_position_allowed(const Vec2 &position, const Config<2> &confi
 }
 
 namespace {
-template <typename Visitor>
-void visit_initial_fluid(const Config<2> &config, Visitor visitor) {
+template <int D, typename Visitor>
+void visit_initial_fluid(const Config<D> &config, Visitor visitor) {
     // One traversal keeps counting, generation and stable particle ordering aligned.
     // IDs are assigned after filtering; skipped candidates never become particles.
-    for (std::size_t y = 0; y < config.cell_count(1); ++y)
-        for (std::size_t x = 0; x < config.cell_count(0); ++x) {
-            const Vec2 position = config.block.min + config.spacing * Vec2(x + 0.5, y + 0.5);
-            if (initial_fluid_position_allowed(position, config))
-                visitor(position);
-        }
+    // The cell index counts like an odometer: axis 0 (x) fastest, then y, then z.
+    // In 2D this is exactly the former "for y { for x { ... } }" order.
+    std::array<std::size_t, D> count, index{};
+    for (int axis = 0; axis < D; ++axis) {
+        count[axis] = config.cell_count(axis);
+        if (count[axis] == 0)
+            return;
+    }
+    while (true) {
+        Vec<D> cell;
+        for (int axis = 0; axis < D; ++axis)
+            cell[axis] = index[axis] + 0.5;
+        const Vec<D> position = config.block.min + config.spacing * cell;
+        if (initial_fluid_position_allowed(position, config))
+            visitor(position);
+        int axis = 0;
+        while (axis < D && ++index[axis] == count[axis])
+            index[axis++] = 0;
+        if (axis == D)
+            return;
+    }
 }
 } // namespace
 
-Positions2 sample_initial_fluid(const Config<2> &config) {
-    Positions2 positions;
-    visit_initial_fluid(config, [&](const Vec2 &position) { positions.push_back(position); });
+template <int D> Positions<D> sample_initial_fluid(const Config<D> &config) {
+    Positions<D> positions;
+    visit_initial_fluid(config, [&](const Vec<D> &position) { positions.push_back(position); });
     return positions;
 }
 
-std::size_t initial_fluid_count(const Config<2> &config) {
+template <int D> std::size_t initial_fluid_count(const Config<D> &config) {
     // Preserve the cheap original count for scenes without exclusion geometry.
     if (config.objects.empty())
         return config.lattice_size();
     std::size_t count = 0;
-    visit_initial_fluid(config, [&](const Vec2 &) { ++count; });
+    visit_initial_fluid(config, [&](const Vec<D> &) { ++count; });
     return count;
 }
+
+// Explicit instantiation. Only D = 2 for now: the object exclusion uses 2D shapes.
+template bool initial_fluid_position_allowed<2>(const Vec<2> &, const Config<2> &);
+template Positions<2> sample_initial_fluid<2>(const Config<2> &);
+template std::size_t initial_fluid_count<2>(const Config<2> &);
 } // namespace apple

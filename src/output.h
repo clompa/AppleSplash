@@ -7,12 +7,17 @@
 
 namespace apple {
 
+/** Output in D dimensions. Vector quantities get one CSV column per axis (suffix _x, _y
+ * and in 3D _z); 2D files are unchanged. Body poses and angular quantities go through
+ * dimension-specific helpers in output.cpp, so only D = 2 is compiled for now.
+ */
+
 /**
  * @brief Aggregate the current particle state and step statistics into CSV-compatible scalars.
- * Energy is for the configured slice; relative density errors are fractions. Empty bulk
+ * Energy is for the configured slice (2D); relative density errors are fractions. Empty bulk
  * statistics are null. Throws on non-finite diagnostic state.
  */
-Json diagnostics(const Simulation &sim, double initial_energy);
+template <int D> Json diagnostics(const Simulation<D> &sim, double initial_energy);
 
 /**
  * @brief Format finish() output for the terminal without changing the caller's stream settings.
@@ -22,53 +27,54 @@ void print_run_summary(std::ostream &out, const Json &summary);
 /**
  * @brief Viewer snapshot with positions, velocities, and per-particle display fields.
  */
-struct Frame {
-    Positions2 position, velocity;
+template <int D> struct Frame {
+    Positions<D> position, velocity;
     std::vector<double> density_error, divergence, speed, neighbors;
     double time = 0.0;
-    std::vector<RigidBody2D> bodies; // Optional for historical fluid-only recordings.
-    std::vector<RigidContactEvent<2>> contacts; // Absolute event times for display/replay.
+    std::vector<RigidBody<D>> bodies; // Optional for historical fluid-only recordings.
+    std::vector<RigidContactEvent<D>> contacts; // Absolute event times for display/replay.
 };
 
 /**
  * @brief Copy current simulation fields into a viewer snapshot.
  */
-Frame current_frame(const Simulation &sim);
+template <int D> Frame<D> current_frame(const Simulation<D> &sim);
 
 /**
  * @brief Read a recorded particle CSV, checking row layout and stable sequential IDs.
- * The timestamp is supplied by the separate frame index.
+ * The timestamp is supplied by the separate frame index. D cannot be deduced from the
+ * arguments, so call it as read_frame<2>(path, time).
  */
-Frame read_frame(const std::filesystem::path &path, double time);
+template <int D> Frame<D> read_frame(const std::filesystem::path &path, double time);
 
 /**
  * @brief Save one experiment and accumulate its end-of-run diagnostics.
  * Owns a new output directory; never overwrites an existing run. record() is intended
  * to be called once initially and once per completed timestep.
  */
-class Recorder {
+template <int D> class Recorder {
   public:
     /**
      * @brief Create streams and write the resolved config, build metadata, and running status.
      */
-    Recorder(const std::filesystem::path &directory, const Simulation &sim);
+    Recorder(const std::filesystem::path &directory, const Simulation<D> &sim);
 
     /**
      * @brief Append one diagnostic sample, update aggregates, and save a frame if due.
      */
-    void record(const Simulation &sim);
+    void record(const Simulation<D> &sim);
 
     /**
      * @brief Write and return the final summary, retaining numerical failure flags.
      * If a step failed, energy and divergence use the last successfully recorded sample.
      */
-    Json finish(const Simulation &sim, const std::string &error = "");
+    Json finish(const Simulation<D> &sim, const std::string &error = "");
 
   private:
     // Output ownership and the last successfully recorded energy reference.
     std::filesystem::path directory_;
     std::ofstream diagnostics_, frames_, pressure_reactions_, rigid_contacts_;
-    std::vector<RigidContactEvent<2>> pending_contacts_; // Since previous saved frame.
+    std::vector<RigidContactEvent<D>> pending_contacts_; // Since previous saved frame.
     double initial_energy_, last_energy_ = initial_energy_, last_divergence_rms_ = 0.0;
     double initial_coupled_energy_ = 0.0, last_coupled_energy_ = 0.0;
     bool has_coupled_energy_ = false;
@@ -93,6 +99,6 @@ class Recorder {
     /**
      * @brief Write one particle CSV and append its physical timestamp to the frame index.
      */
-    void frame(const Simulation &sim);
+    void frame(const Simulation<D> &sim);
 };
 } // namespace apple

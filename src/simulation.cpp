@@ -7,12 +7,13 @@
 
 namespace apple {
 namespace {
-Config<2> validated(Config<2> config) {
+template <int D> Config<D> validated(Config<D> config) {
     config.validate();
     return config;
 }
 } // namespace
-Simulation::Simulation(const Config<2> &config)
+template <int D>
+Simulation<D>::Simulation(const Config<D> &config)
     : config_(validated(config)), boundaries_(config_), walls_(config_),
       operators_(config_, boundaries_.samples()),
       previous_dt_(config.initial_dt),
@@ -29,11 +30,11 @@ Simulation::Simulation(const Config<2> &config)
     refresh_geometry();
 }
 
-void Simulation::prepare_geometry() {
+template <int D> void Simulation<D>::prepare_geometry() {
     operators_.rebuild(particles_, boundaries_.samples());
 }
 
-void Simulation::refresh_geometry() {
+template <int D> void Simulation<D>::refresh_geometry() {
     solver_.reset_history();
     walls_.reset_contacts(particles_.position.size());
     prepare_geometry();
@@ -41,44 +42,45 @@ void Simulation::refresh_geometry() {
     stats_.divergence_pressure.reset(boundaries_.bodies());
 }
 
-void Simulation::update_rates() {
+template <int D> void Simulation<D>::update_rates() {
     operators_.update_rates(particles_);
 }
 
-ProjectionStats Simulation::project_density(double dt) {
+template <int D> ProjectionStats Simulation<D>::project_density(double dt) {
     // Each public projection starts one ledger; iterations accumulate inside it.
     stats_.density_pressure.reset(boundaries_.bodies());
     return solver_.solve_density(particles_, operators_, walls_, dt, config_.mass(), stats_,
                                  &stats_.density_pressure);
 }
 
-ProjectionStats Simulation::project_divergence(double dt) {
+template <int D> ProjectionStats Simulation<D>::project_divergence(double dt) {
     stats_.divergence_pressure.reset(boundaries_.bodies());
     return solver_.solve_divergence(particles_, operators_, walls_, dt, config_.mass(), stats_,
                                     &stats_.divergence_pressure);
 }
 
-void Simulation::predict_velocity(const Vec2 &acceleration, double dt) {
+template <int D>
+void Simulation<D>::predict_velocity(const Vec<D> &acceleration, double dt) {
     for (auto &velocity : particles_.velocity)
         velocity += dt * acceleration;
 }
 
-void Simulation::advect_positions(double dt) {
+template <int D> void Simulation<D>::advect_positions(double dt) {
     for (std::size_t i = 0; i < particles_.position.size(); ++i) {
-        const Vec2 previous = particles_.position[i];
+        const Vec<D> previous = particles_.position[i];
         particles_.position[i] += dt * particles_.velocity[i];
         walls_.check_crossing(i, previous, particles_.position[i], stats_);
     }
 }
 
-bool Simulation::finished() const {
+template <int D> bool Simulation<D>::finished() const {
     return time_ >= config_.duration - 1e-12 * config_.duration;
 }
 
 /**
  * @brief Execute the DFSPH density/advection/divergence ordering (Bender & Koschier, 2015).
  */
-void Simulation::step() {
+template <int D> void Simulation<D>::step() {
     if (finished())
         return;
 
@@ -88,16 +90,14 @@ void Simulation::step() {
     // measurement only; no fluid particle is projected against the object.
     std::vector<bool> initially_inside(particles_.position.size(), false);
     if (!config_.objects.empty()) {
-        auto object = config_.objects[0];
-        object.position = boundaries_.bodies()[1].position;
-        object.angle = boundaries_.bodies()[1].angle;
+        const auto object = object_at_pose(config_.objects[0], boundaries_.bodies()[1]);
         for (std::size_t i = 0; i < particles_.position.size(); ++i)
             initially_inside[i] = object_distance(particles_.position[i], object) < 0;
     }
 
     // BK15 Algorithm 1, lines 8-12: non-pressure acceleration, CFL, prediction.
     // Non-pressure terms: gravity, then XSPH viscosity (off when xsph_epsilon is 0).
-    const Vec2 acceleration = config_.gravity;
+    const Vec<D> acceleration = config_.gravity;
     stats_.dt = choose_timestep(config_, particles_, time_, previous_dt_, step_count_,
                                 boundaries_.bodies());
     predict_velocity(acceleration, stats_.dt);
@@ -160,9 +160,7 @@ void Simulation::step() {
     // Count newly inside fluid CENTERS at step endpoints, using physical geometry.
     // This is not a claim to detect every enter-and-exit between samples in time.
     if (!config_.objects.empty()) {
-        auto object = config_.objects[0];
-        object.position = boundaries_.bodies()[1].position;
-        object.angle = boundaries_.bodies()[1].angle;
+        const auto object = object_at_pose(config_.objects[0], boundaries_.bodies()[1]);
         for (std::size_t i = 0; i < particles_.position.size(); ++i)
             if (!initially_inside[i] && object_distance(particles_.position[i], object) < 0)
                 ++stats_.fluid_object_entered;
@@ -179,17 +177,21 @@ void Simulation::step() {
         std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
 }
 
-double Simulation::kinetic_energy() const {
+template <int D> double Simulation<D>::kinetic_energy() const {
     return apple::kinetic_energy(particles_, config_.mass());
 }
 
 /**
  * @brief Evaluate gravitational potential relative to the tank lower corner.
  */
-double Simulation::potential_energy() const {
+template <int D> double Simulation<D>::potential_energy() const {
     double sum = 0.0;
     for (const auto &p : particles_.position)
         sum -= config_.mass() * config_.gravity.dot(p - config_.tank.min);
     return sum;
 }
+
+// Explicit instantiation. Only D = 2 for now: SceneBoundaries and the object
+// helpers (object_at_pose, object_distance) exist only in 2D.
+template class Simulation<2>;
 } // namespace apple

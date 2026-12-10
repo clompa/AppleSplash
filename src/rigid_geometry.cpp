@@ -11,12 +11,27 @@ Vec2 rotate(const Vec2 &local, double angle) {
     return {c * local.x() - s * local.y(), s * local.x() + c * local.y()};
 }
 
+Vec2 rotate_to_world(const RigidBody2D &body, const Vec2 &local) {
+    return rotate(local, body.angle);
+}
+
+void advance_kinematic(RigidBody2D &body, const RigidBody2D &initial, double time) {
+    body.position = initial.position + time * initial.linear_velocity;
+    body.angle = initial.angle + time * initial.angular_velocity;
+}
+
+ObjectConfig<2> object_at_pose(ObjectConfig<2> object, const RigidBody2D &body) {
+    object.position = body.position;
+    object.angle = body.angle;
+    return object;
+}
+
 Positions2 rectangle_corners(const Vec2 &size) {
     const Vec2 h = 0.5 * size;
     return {{-h.x(), -h.y()}, {h.x(), -h.y()}, {h.x(), h.y()}, {-h.x(), h.y()}};
 }
 
-double object_distance(const Vec2 &point, const ObjectConfig &object) {
+double object_distance(const Vec2 &point, const ObjectConfig<2> &object) {
     const Vec2 local = rotate(point - object.position, -object.angle);
     if (object.shape == BodyShape::Circle)
         return local.norm() - object.radius;
@@ -28,7 +43,7 @@ double object_distance(const Vec2 &point, const ObjectConfig &object) {
     return q.cwiseMax(0.0).norm() + std::min(q.maxCoeff(), 0.0);
 }
 
-bool object_penetrates_segment(const ObjectConfig &object, const Vec2 &a, const Vec2 &b) {
+bool object_penetrates_segment(const ObjectConfig<2> &object, const Vec2 &a, const Vec2 &b) {
     if (object.shape == BodyShape::Circle) {
         const Vec2 edge = b - a;
         const double t = std::clamp((object.position - a).dot(edge) / edge.squaredNorm(), 0.0, 1.0);

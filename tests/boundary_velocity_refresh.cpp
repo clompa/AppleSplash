@@ -12,7 +12,7 @@ void compare_refresh(BodyShape shape) {
     Config<2> config;
     config.tank = {{0, 0}, {1, 1}};
     config.block = {{0.1, 0.1}, {0.5, 0.5}};
-    ObjectConfig object;
+    ObjectConfig<2> object;
     object.id = "immersed";
     object.shape = shape;
     object.motion = BodyMotion::Dynamic;
@@ -22,7 +22,7 @@ void compare_refresh(BodyShape shape) {
     object.angle = 0.3;
     object.density = 600;
     config.objects.push_back(object);
-    Simulation simulation(config);
+    Simulation<2> simulation(config);
     auto boundary = simulation.boundaries();
     auto particles = simulation.particles();
     SphOperators<2> cached(config, boundary);

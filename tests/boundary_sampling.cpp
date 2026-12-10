@@ -78,7 +78,7 @@ void geometry_test(double sample_spacing, double offset_ratio) {
     c.support_radius = 0.1;
     c.boundary_spacing = sample_spacing;
     c.boundary_offset_ratio = offset_ratio;
-    Simulation sim(c);
+    Simulation<2> sim(c);
     const auto &p = sim.boundaries().local_position;
     const auto again = sample_tank_surface(c.tank.max - c.tank.min,
                                           c.boundary_spacing, c.boundary_offset());
@@ -130,7 +130,7 @@ int main(int argc, char **argv) {
         // Optional inspectable export of actual sampler output, with default tank dimensions.
         if (argc == 2) {
             const Config<2> c;
-            SceneBoundaries walls(c);
+            SceneBoundaries<2> walls(c);
             std::ofstream out(argv[1]);
             out.exceptions(std::ios::failbit | std::ios::badbit);
             out.precision(17);

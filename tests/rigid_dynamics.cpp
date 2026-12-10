@@ -33,7 +33,7 @@ Config<2> scene(BodyShape shape) {
     c.max_iterations = 1000;
 
     // Material density supplies mass; it never changes SPH boundary weights.
-    ObjectConfig object;
+    ObjectConfig<2> object;
     object.id = "body";
     object.position = {0.5, 0.5};
     object.radius = 0.08;
@@ -52,7 +52,7 @@ Config<2> scene(BodyShape shape) {
 void properties_and_impulses(BodyShape shape) {
     auto c = scene(shape);
     check(Config<2>::parse(c.json()).json() == c.json(), "dynamic configuration round trip");
-    const SceneBoundaries boundaries(c);
+    const SceneBoundaries<2> boundaries(c);
     auto body = boundaries.bodies()[1];
     const auto &object = c.objects[0];
     const double area = shape == BodyShape::Circle ? std::acos(-1.0)*object.radius*object.radius :
@@ -65,7 +65,7 @@ void properties_and_impulses(BodyShape shape) {
     // Changing depth/density scales mass and inertia, but not effective V_b.
     c.slice_depth *= 2;
     c.objects[0].density *= 3;
-    const SceneBoundaries heavier(c);
+    const SceneBoundaries<2> heavier(c);
     near(heavier.bodies()[1].mass, 6*body.mass, "mass scaling");
     near(heavier.bodies()[1].inertia, 6*body.inertia, "inertia scaling");
     check(heavier.samples().volume == boundaries.samples().volume, "weights independent of rigid mass");
@@ -107,7 +107,7 @@ double dry_motion(BodyShape shape, double dt, const Vec2 &gravity) {
     c.initial_dt = c.max_dt = dt;
     c.duration = 0.02;
     c.gravity = gravity;
-    Simulation sim(c);
+    Simulation<2> sim(c);
     const auto initial = sim.rigid_bodies()[1];
     while (!sim.finished()) sim.step();
     const auto &body = sim.rigid_bodies()[1];
@@ -127,7 +127,7 @@ double dry_motion(BodyShape shape, double dt, const Vec2 &gravity) {
 }
 
 struct Momentum { Vec2 linear{0, 0}; double angular = 0; };
-Momentum combined_momentum(const Simulation &sim) {
+Momentum combined_momentum(const Simulation<2> &sim) {
     Momentum result;
     const auto &fluid = sim.particles();
     for (std::size_t i = 0; i < fluid.position.size(); ++i) {
@@ -143,7 +143,7 @@ Momentum combined_momentum(const Simulation &sim) {
     return result;
 }
 
-void fresh_end_fields(const Simulation &sim) {
+void fresh_end_fields(const Simulation<2> &sim) {
     const auto &p = sim.particles();
     const auto &boundary = sim.boundaries();
     const auto &c = sim.config();
@@ -168,7 +168,7 @@ void fresh_end_fields(const Simulation &sim) {
 void coupled_budget(BodyShape shape, bool divergence) {
     auto c = scene(shape);
     c.divergence_correction = divergence;
-    Simulation sim(c);
+    Simulation<2> sim(c);
     for (std::size_t i = 0; i < sim.particles().position.size(); ++i)
         sim.particles().velocity[i] = Vec2(0.01, -0.01) - 0.4*(sim.particles().position[i]-Vec2(0.5, 0.5));
     double applied_impulse = 0, angular_response = 0;
@@ -231,19 +231,19 @@ void recording_and_timestep() {
     auto c = scene(BodyShape::Rectangle);
     c.block = {{0.05, 0.05}, {0.15, 0.15}};
     c.frame_interval = 0.001;
-    Simulation sim(c);
+    Simulation<2> sim(c);
     const auto path = std::filesystem::temp_directory_path() /
         ("apple_dynamic_"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     Json summary;
     {
-        Recorder recorder(path, sim);
+        Recorder<2> recorder(path, sim);
         recorder.record(sim);
         while (!sim.finished()) { sim.step(); recorder.record(sim); }
         summary = recorder.finish(sim);
     }
 
     // Geometry remains in config; every frame stores the actual dynamic state.
-    const auto frame = read_frame(path / "frames/frame_000004.csv", sim.time());
+    const auto frame = read_frame<2>(path / "frames/frame_000004.csv", sim.time());
     check(frame.bodies[1].position == sim.rigid_bodies()[1].position, "dynamic pose replay");
     check(frame.bodies[1].linear_velocity == sim.rigid_bodies()[1].linear_velocity, "dynamic velocity replay");
     Json metadata;

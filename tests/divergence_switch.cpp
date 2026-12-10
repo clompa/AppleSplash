@@ -44,7 +44,7 @@ void correction_and_measurement_test() {
     auto off_config = scene();
     auto on_config = off_config;
     on_config.divergence_correction = true;
-    Simulation off(off_config), on(on_config);
+    Simulation<2> off(off_config), on(on_config);
     for (auto *sim : {&off, &on}) {
         // An underdense four-particle patch approaches itself. Density prediction
         // stays below rest density, so only the divergence stage has work to do.
@@ -78,7 +78,7 @@ void correction_and_measurement_test() {
 void retained_contact_test() {
     auto c = scene();
     c.block.max = {0.475, 0.475}; // One particle; no fluid-fluid pressure interaction.
-    Simulation sim(c);
+    Simulation<2> sim(c);
     sim.particles().position[0] = {0.5, 0.001};
     sim.particles().velocity[0] = {0, -1};
     sim.refresh_geometry();

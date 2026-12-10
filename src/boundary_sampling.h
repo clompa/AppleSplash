@@ -1,5 +1,5 @@
 #pragma once
-#include "types.h"
+#include "object_config.h"
 
 namespace apple {
 /** Single-layer open tank in body-local coordinates; size and distances are metres.
@@ -14,4 +14,6 @@ Positions2 sample_tank_surface(const Vec2 &size, double max_spacing, double offs
 Positions2 sample_circle_surface(double physical_radius, double max_spacing, double offset);
 /** Inset four-edge perimeter, centered locally. Each corner occurs exactly once. */
 Positions2 sample_rectangle_surface(const Vec2 &size, double max_spacing, double offset);
+/** Body-local samples of a configured 2D object: its circle or rectangle surface. */
+Positions2 sample_object_surface(const ObjectConfig<2> &object, double max_spacing, double offset);
 } // namespace apple

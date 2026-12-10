@@ -4,16 +4,17 @@
 
 namespace apple {
 /**
- * @brief Single-threaded 2D fluid solver with static, prescribed or dynamic bodies.
+ * @brief DFSPH fluid solver in D dimensions with static, prescribed or dynamic bodies.
  * A step predicts gravity, corrects density, advects, then optionally corrects divergence.
  * The explicit wall-velocity constraint is additional to the SPH pressure response.
+ * Only Simulation<2> is compiled for now (the scene helpers exist only in 2D).
  */
-class Simulation {
+template <int D> class Simulation {
   public:
     /**
      * @brief Validate parameters, sample the initial scene, and prepare SPH geometry.
      */
-    explicit Simulation(const Config<2> &config);
+    explicit Simulation(const Config<D> &config);
 
     /**
      * @brief Advance one timestep, updating particle state and step statistics.
@@ -46,7 +47,7 @@ class Simulation {
     ProjectionStats project_divergence(double dt);
 
     /**
-     * @brief Return total particle kinetic energy [J] for the configured slice depth.
+     * @brief Return total particle kinetic energy [J] (2D: for the configured slice depth).
      */
     double kinetic_energy() const;
 
@@ -58,7 +59,7 @@ class Simulation {
     /**
      * @brief Read the scene and solver parameters.
      */
-    const Config<2> &config() const {
+    const Config<D> &config() const {
         return config_;
     }
 
@@ -66,26 +67,26 @@ class Simulation {
      * @brief Access state for controlled tests; call refresh_geometry() after arbitrary state
      * edits.
      */
-    Particles<2> &particles() {
+    Particles<D> &particles() {
         return particles_;
     }
 
     /**
      * @brief Read particle state and derived fields.
      */
-    const Particles<2> &particles() const {
+    const Particles<D> &particles() const {
         return particles_;
     }
 
     /**
      * @brief Read current world-space boundary samples.
      */
-    const BoundarySamples &boundaries() const {
+    const BoundarySamples<D> &boundaries() const {
         return boundaries_.samples();
     }
 
     /** Read tank and object poses at the current simulation time. */
-    const std::vector<RigidBody2D> &rigid_bodies() const {
+    const std::vector<RigidBody<D>> &rigid_bodies() const {
         return boundaries_.bodies();
     }
 
@@ -122,7 +123,7 @@ class Simulation {
      * Includes per-body pressure impulses for both stages. Dynamic bodies consume
      * these after the solves; static and prescribed bodies only record them.
      */
-    const StepStats<2> &stats() const {
+    const StepStats<D> &stats() const {
         return stats_;
     }
 
@@ -132,17 +133,17 @@ class Simulation {
     bool finished() const;
 
   private:
-    Config<2> config_;
-    Particles<2> particles_;
-    SceneBoundaries boundaries_;
-    TankBoundaries<2> walls_;
-    SphOperators<2> operators_;
+    Config<D> config_;
+    Particles<D> particles_;
+    SceneBoundaries<D> boundaries_;
+    TankBoundaries<D> walls_;
+    SphOperators<D> operators_;
     double time_ = 0.0, previous_dt_;
     std::size_t step_count_ = 0;
-    StepStats<2> stats_;
-    DfsphSolver<2> solver_;
+    StepStats<D> stats_;
+    DfsphSolver<D> solver_;
     void prepare_geometry();
-    void predict_velocity(const Vec2 &acceleration, double dt);
+    void predict_velocity(const Vec<D> &acceleration, double dt);
     void advect_positions(double dt);
 };
 } // namespace apple

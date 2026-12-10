@@ -73,7 +73,7 @@ class StraightWall {
 };
 
 Json measure_layout(Config<2> c, const StraightWall &flat, const std::string &name) {
-    Simulation sim(c);
+    Simulation<2> sim(c);
     const auto &s = sim.particles().density_ratio;
     const auto &x = sim.particles().position;
     const auto &boundary = sim.boundaries();
@@ -106,14 +106,14 @@ double corner_matching_offset(Config<2> c) {
     // The first corner particle stays at half a fluid spacing from each physical
     // wall. Only the shared offset changes; recompute volumes for each new geometry.
     // This is a diagnostic fit, not a new boundary formula or production setting.
-    Simulation initial(c);
+    Simulation<2> initial(c);
     const auto &fluid = initial.particles().position;
     const CubicSpline2D kernel(c.support_radius);
     const double fluid_part = contribution(fluid, std::vector<double>(fluid.size(), c.particle_volume()),
                                             fluid.front(), kernel);
     auto density = [&](double offset) {
         c.boundary_offset_ratio = offset / c.spacing;
-        const SceneBoundaries walls(c);
+        const SceneBoundaries<2> walls(c);
         return fluid_part + contribution(walls.samples().position, walls.samples().volume,
                                           fluid.front(), kernel);
     };

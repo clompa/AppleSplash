@@ -21,7 +21,7 @@ Config<2> scene(BodyShape shape = BodyShape::Rectangle) {
     c.tank = {{0, 0}, {1.2, 1}};
     c.block = {{0.4, 0.4}, {0.7, 0.7}};
     c.gravity = Vec2::Zero();
-    ObjectConfig object;
+    ObjectConfig<2> object;
     object.id = "obstacle";
     object.position = {0.55, 0.55};
     object.radius = 0.08;
@@ -62,7 +62,7 @@ void configuration_and_geometry() {
     const Vec2 corner = 0.5 * object.size;
     const Vec2 probe = object.position + rotate(corner + Vec2(0.003, 0.004), object.angle);
     check(std::abs(object_distance(probe, object) - 0.005) < 1e-14, "corner distance");
-    Simulation sim(c);
+    Simulation<2> sim(c);
     for (const auto &point : sim.particles().position)
         check(object_distance(point, object) >= 0.5*c.spacing, "rotated initial exclusion");
     c.objects[0].position.y() = 1.3;
@@ -87,7 +87,7 @@ void configuration_and_geometry() {
 void kinematics_and_normalization() {
     for (auto shape : {BodyShape::Circle, BodyShape::Rectangle}) {
         const auto c = scene(shape);
-        SceneBoundaries boundaries(c);
+        SceneBoundaries<2> boundaries(c);
         const auto initial_volumes = boundaries.samples().volume;
         boundaries.set_time(0.2);
         const auto &body = boundaries.bodies()[1];
@@ -98,7 +98,7 @@ void kinematics_and_normalization() {
 
         // Independent finite differences of rotating local samples verify WORLD
         // lever arms. At this placement no other body lies within kernel support.
-        SceneBoundaries plus(c), minus(c);
+        SceneBoundaries<2> plus(c), minus(c);
         plus.set_time(0.2 + 1e-6);
         minus.set_time(0.2 - 1e-6);
         const auto &samples = boundaries.samples();
@@ -117,7 +117,7 @@ void kinematics_and_normalization() {
     c.objects[0].angle = 0;
     c.objects[0].angular_velocity = 0;
     c.objects[0].linear_velocity = {0, -0.1};
-    SceneBoundaries boundaries(c);
+    SceneBoundaries<2> boundaries(c);
     const auto before = boundaries.samples().volume;
     boundaries.set_time(0.6);
     const auto &samples = boundaries.samples();
@@ -133,7 +133,7 @@ void kinematics_and_normalization() {
     check(tank_changed, "nearby object updates tank weights too");
 }
 
-std::vector<double> reference_density(const Config<2> &c, const Positions2 &fluid, const BoundarySamples &boundary) {
+std::vector<double> reference_density(const Config<2> &c, const Positions2 &fluid, const BoundarySamples<2> &boundary) {
     CubicSpline2D kernel(c.support_radius);
     std::vector<double> result(fluid.size(), 0.0);
     // All-pairs reference: no production neighbor lists, no cached gradients.
@@ -148,9 +148,9 @@ std::vector<double> reference_density(const Config<2> &c, const Positions2 &flui
 
 void relative_rate_and_grid() {
     const auto c = scene();
-    Simulation sim(c);
+    Simulation<2> sim(c);
     auto p = sim.particles();
-    SceneBoundaries moving(c);
+    SceneBoundaries<2> moving(c);
     moving.set_time(0.5); // Cross search cells, rather than testing only the initial grid.
     const auto boundary = moving.samples();
     SphOperators<2> operators(c, sim.boundaries());
@@ -194,7 +194,7 @@ void relative_rate_and_grid() {
 
 void corner_support_and_pressure() {
     auto c = scene();
-    Simulation sim(c);
+    Simulation<2> sim(c);
     const auto &object = c.objects[0];
     double minimum = 10.0, maximum = 0.0;
     std::size_t count = 0;
@@ -234,18 +234,18 @@ void timestep_and_recording() {
     c.duration = 0.004;
     c.frame_interval = 0.001;
     c.adaptive = true;
-    Simulation sim(c);
+    Simulation<2> sim(c);
     const auto dir = std::filesystem::temp_directory_path() /
         ("apple_kinematic_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     {
-        Recorder recorder(dir, sim);
+        Recorder<2> recorder(dir, sim);
         recorder.record(sim);
         while (!sim.finished()) { sim.step(); recorder.record(sim); }
         check(recorder.finish(sim)["status"] == "completed", "dry prescribed run completes");
     }
 
     // The final pose must come from its frame, not reconstructed initial geometry.
-    const auto frame = read_frame(dir / "frames/frame_000004.csv", sim.time());
+    const auto frame = read_frame<2>(dir / "frames/frame_000004.csv", sim.time());
     check(frame.bodies.size() == 2, "recorded body count");
     check((frame.bodies[1].position - sim.rigid_bodies()[1].position).norm() < 1e-14, "pose round trip");
     check(frame.bodies[1].angle == sim.rigid_bodies()[1].angle, "angle round trip");
@@ -257,7 +257,7 @@ void timestep_and_recording() {
 
     // Divergence-off still advances boundaries and refreshes end-pose fields.
     c.divergence_correction = false;
-    Simulation off(c);
+    Simulation<2> off(c);
     off.step();
     const auto off_density = reference_density(c, off.particles().position, off.boundaries());
     for (std::size_t i = 0; i < off_density.size(); ++i)
