@@ -186,7 +186,7 @@ void SphOperators<D>::apply_pressure(Particles<D> &particles,
     }
 }
 
-// Explicit instantiation. Only D = 2 for now: BoundarySamples is still a 2D type,
-// so SphOperators<3> would not compile yet.
+// Explicit instantiation for both dimensions.
 template class SphOperators<2>;
+template class SphOperators<3>;
 } // namespace apple

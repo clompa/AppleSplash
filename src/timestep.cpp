@@ -54,8 +54,10 @@ double choose_timestep(const Config<D> &config, const Particles<D> &particles, d
     return std::min(dt, config.duration - time);
 }
 
-// Explicit instantiation of the function template for D = 2.
+// Explicit instantiation of the function template for both dimensions.
 template double choose_timestep<2>(const Config<2> &, const Particles<2> &, double, double,
                                    std::size_t, const std::vector<RigidBody<2>> &);
+template double choose_timestep<3>(const Config<3> &, const Particles<3> &, double, double,
+                                   std::size_t, const std::vector<RigidBody<3>> &);
 
 } // namespace apple

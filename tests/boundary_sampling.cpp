@@ -80,7 +80,7 @@ void geometry_test(double sample_spacing, double offset_ratio) {
     c.boundary_offset_ratio = offset_ratio;
     Simulation<2> sim(c);
     const auto &p = sim.boundaries().local_position;
-    const auto again = sample_tank_surface(c.tank.max - c.tank.min,
+    const auto again = sample_tank_surface(Vec2(c.tank.max - c.tank.min),
                                           c.boundary_spacing, c.boundary_offset());
     check(p == again, "sampling order and positions are deterministic");
     const double width = 1.03, height = 0.77, o = c.boundary_offset();

@@ -7,7 +7,7 @@ namespace apple {
  * @brief DFSPH fluid solver in D dimensions with static, prescribed or dynamic bodies.
  * A step predicts gravity, corrects density, advects, then optionally corrects divergence.
  * The explicit wall-velocity constraint is additional to the SPH pressure response.
- * Only Simulation<2> is compiled for now (the scene helpers exist only in 2D).
+ * Compiled for D = 2 and D = 3 (3D: tank-only scenes so far).
  */
 template <int D> class Simulation {
   public:

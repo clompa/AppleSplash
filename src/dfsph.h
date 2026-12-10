@@ -15,8 +15,7 @@ struct SolverSettings {
  * Geometry stays fixed during each solve. Wall contact is the retained tank
  * approximation and is called explicitly, separately from residual evaluation.
  * The algorithm itself contains no dimension; D only selects the particle and
- * geometry types. Only DfsphSolver<2> is compiled for now (the boundary samples
- * used by SphOperators are still 2D).
+ * geometry types. Compiled for D = 2 and D = 3.
  */
 template <int D> class DfsphSolver {
   public:

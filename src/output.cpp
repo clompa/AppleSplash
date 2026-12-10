@@ -34,10 +34,9 @@ template <int D> void put_axes(Json &values, const std::string &key, const Vec<D
 }
 
 /** Angular quantities (Angular<D>): a number in 2D, a vector in 3D.
- * JSON: the number itself / an [x, y, z] array. CSV: one column "key" / key_x, key_y, key_z.
- * The Vec3 versions are [[maybe_unused]] until the 3D output is compiled. */
+ * JSON: the number itself / an [x, y, z] array. CSV: one column "key" / key_x, key_y, key_z. */
 Json json_angular(double w) { return w; }
-[[maybe_unused]] Json json_angular(const Vec3 &w) { return json_vector<3>(w); }
+Json json_angular(const Vec3 &w) { return json_vector<3>(w); }
 template <int D> Angular<D> read_angular(const Json &j) {
     if constexpr (D == 2)
         return j.get<double>();
@@ -45,14 +44,14 @@ template <int D> Angular<D> read_angular(const Json &j) {
         return read_vector<3>(j);
 }
 void put_angular(Json &values, const std::string &key, double w) { values[key] = w; }
-[[maybe_unused]] void put_angular(Json &values, const std::string &key, const Vec3 &w) {
+void put_angular(Json &values, const std::string &key, const Vec3 &w) {
     put_axes<3>(values, key, w);
 }
 bool all_finite(double w) { return std::isfinite(w); }
-[[maybe_unused]] bool all_finite(const Vec3 &w) { return w.allFinite(); }
+bool all_finite(const Vec3 &w) { return w.allFinite(); }
 /** Sum of components, only used inside finiteness checks (2D: the value itself). */
 double component_sum(double w) { return w; }
-[[maybe_unused]] double component_sum(const Vec3 &w) { return w.sum(); }
+double component_sum(const Vec3 &w) { return w.sum(); }
 
 /** Dimension-specific body state: 2D pose is position + angle, spin is a scalar. */
 Json body_pose_json(const RigidBody2D &body) {
@@ -78,6 +77,43 @@ double spin_angular_momentum(const RigidBody2D &body) {
     return body.inertia * body.angular_velocity;
 }
 Json inertia_json(const RigidBody2D &body) { return body.inertia; }
+
+/** 3D body state: position + unit quaternion [w, x, y, z]; spin is a world vector. */
+Json body_pose_json(const RigidBody3D &body) {
+    const auto &q = body.orientation;
+    return {{"position", json_vector<3>(body.position)},
+            {"orientation", {q.w(), q.x(), q.y(), q.z()}},
+            {"linear_velocity", json_vector<3>(body.linear_velocity)},
+            {"angular_velocity", json_vector<3>(body.angular_velocity)}};
+}
+void read_body_pose(const Json &record, RigidBody3D &body) {
+    body.position = read_vector<3>(record.at("position"));
+    const Json &q = record.at("orientation");
+    body.orientation = Eigen::Quaterniond(q.at(0).get<double>(), q.at(1).get<double>(),
+                                          q.at(2).get<double>(), q.at(3).get<double>());
+    body.linear_velocity = read_vector<3>(record.at("linear_velocity"));
+    body.angular_velocity = read_vector<3>(record.at("angular_velocity"));
+    if (!body.position.allFinite() || !body.orientation.coeffs().allFinite() ||
+        !body.linear_velocity.allFinite() || !body.angular_velocity.allFinite())
+        throw std::runtime_error("Non-finite recorded body state");
+}
+/** World inertia tensor R * I_body * R^T. */
+Eigen::Matrix3d world_inertia(const RigidBody3D &body) {
+    const Eigen::Matrix3d R = body.orientation.toRotationMatrix();
+    return R * body.inertia * R.transpose();
+}
+double rotational_kinetic_energy(const RigidBody3D &body) {
+    return 0.5 * body.angular_velocity.dot(world_inertia(body) * body.angular_velocity);
+}
+Vec3 spin_angular_momentum(const RigidBody3D &body) {
+    return world_inertia(body) * body.angular_velocity;
+}
+Json inertia_json(const RigidBody3D &body) {
+    Json rows = Json::array();
+    for (int r = 0; r < 3; ++r)
+        rows.push_back({body.inertia(r, 0), body.inertia(r, 1), body.inertia(r, 2)});
+    return rows;
+}
 
 template <int D> Json body_states_json(const Simulation<D> &sim) {
     Json poses = Json::array();
@@ -500,7 +536,8 @@ Recorder<D>::Recorder(const std::filesystem::path &directory, const Simulation<D
                                                           sim.particles().position.size()},
                      {"particle_mass", sim.config().mass()},
                      {"initial_fluid_mass", sim.config().mass() * sim.particles().position.size()},
-                     {"represented_area", sim.config().particle_volume() * sim.particles().position.size()},
+                     {D == 2 ? "represented_area" : "represented_volume",
+                      sim.config().particle_volume() * sim.particles().position.size()},
                      // Effective boundary support is geometric; it is not solid mass.
                      {"smoothing_length", sim.config().support_radius / 2.0},
                      {"units", D == 2 ? "SI, 2D slice with configured depth; density is volumetric"
@@ -539,8 +576,11 @@ Recorder<D>::Recorder(const std::filesystem::path &directory, const Simulation<D
     }
     metadata["pressure_reactions_file"] = "pressure_reactions.jsonl";
     metadata["rigid_contact"] = sim.config().json().at("rigid_contact");
-    metadata["rigid_backend"] = {{"name", "Bullet"}, {"version", "3.24"},
-        {"precision", "double"}, {"dimensions", "planar XY; angular Z"}};
+    if constexpr (D == 2)
+        metadata["rigid_backend"] = {{"name", "Bullet"}, {"version", "3.24"},
+            {"precision", "double"}, {"dimensions", "planar XY; angular Z"}};
+    else // 3D: only the static tank so far (StaticRigidWorld); Bullet 3D comes later.
+        metadata["rigid_backend"] = {{"name", "none (static tank only)"}, {"dimensions", "3D"}};
     metadata["rigid_contact"]["friction"] = 0.0;
     metadata["rigid_contact"]["resolved_collision_margin"] = rigid_collision_margin(sim.config().rigid_contact, sim.config().spacing);
     metadata["rigid_contact"]["resolved_wall_thickness"] = rigid_wall_thickness(sim.config().rigid_contact, sim.config().spacing);
@@ -787,7 +827,7 @@ template <int D> Json Recorder<D>::finish(const Simulation<D> &sim, const std::s
         j["rigid_contact_last_attempt_step_completed"] = sim.stats().rigid_contact.step_completed;
         j["rigid_contact_last_attempt_max_penetration"] = sim.stats().rigid_contact.max_penetration;
         j["rigid_contact_last_attempt_substeps"] = sim.stats().rigid_contact.substeps;
-        j["rigid_backend"] = "Bullet 3.24 (double, planar)";
+        j["rigid_backend"] = D == 2 ? "Bullet 3.24 (double, planar)" : "none (static tank only)";
         j["rigid_contact_completion_criterion"] = "finite state; not certified constraint convergence";
         j["rigid_contact_max_penetration"] = max_rigid_penetration_;
         j["rigid_contact_kinetic_change"] = rigid_contact_work_;
@@ -861,10 +901,13 @@ void print_run_summary(std::ostream &out, const Json &summary) {
     out << text.str();
 }
 
-// Explicit instantiation. Only D = 2 for now: the body pose helpers above
-// (body_pose_json, read_body_pose, rotational_kinetic_energy, ...) exist only in 2D.
+// Explicit instantiation for both dimensions.
 template Json diagnostics<2>(const Simulation<2> &, double);
 template Frame<2> current_frame<2>(const Simulation<2> &);
 template Frame<2> read_frame<2>(const std::filesystem::path &, double);
 template class Recorder<2>;
+template Json diagnostics<3>(const Simulation<3> &, double);
+template Frame<3> current_frame<3>(const Simulation<3> &);
+template Frame<3> read_frame<3>(const std::filesystem::path &, double);
+template class Recorder<3>;
 } // namespace apple

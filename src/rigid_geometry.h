@@ -21,4 +21,12 @@ double object_distance(const Vec2 &point, const ObjectConfig<2> &object);
 bool object_penetrates_segment(const ObjectConfig<2> &object, const Vec2 &a, const Vec2 &b);
 /** Physical outline in world coordinates, for viewing and geometry diagnostics. */
 Positions2 body_outline(const RigidBody2D &body);
+
+/** 3D versions. rotate_to_world applies the body's quaternion (identity: unchanged).
+ * The object helpers throw std::logic_error: Config<3> rejects objects, so they are
+ * unreachable until 3D objects are implemented. */
+Vec3 rotate_to_world(const RigidBody3D &body, const Vec3 &local);
+void advance_kinematic(RigidBody3D &body, const RigidBody3D &initial, double time);
+ObjectConfig<3> object_at_pose(ObjectConfig<3> object, const RigidBody3D &body);
+double object_distance(const Vec3 &point, const ObjectConfig<3> &object);
 } // namespace apple

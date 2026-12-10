@@ -16,4 +16,16 @@ Positions2 sample_circle_surface(double physical_radius, double max_spacing, dou
 Positions2 sample_rectangle_surface(const Vec2 &size, double max_spacing, double offset);
 /** Body-local samples of a configured 2D object: its circle or rectangle surface. */
 Positions2 sample_object_surface(const ObjectConfig<2> &object, double max_spacing, double offset);
+
+/** Single-layer open 3D tank (y up): the floor plus the x-min, x-max, z-min and z-max
+ * walls, offset outward by "offset" into the solid, in body-local coordinates (origin
+ * = tank.min). All faces share one grid per axis: [-offset, size + offset] in x and z,
+ * [-offset, size.y] in y, each with ceil(length / max_spacing) equal intervals and the
+ * exact end coordinate. Every edge/corner point is stored once. Order: floor (x fastest,
+ * then z); x-min wall; x-max wall; z-min wall; z-max wall (walls from the second y level
+ * up). Its z = const slices reproduce the 2D layout.
+ */
+Positions3 sample_tank_surface(const Vec3 &size, double max_spacing, double offset);
+/** 3D objects: throws std::logic_error (Config<3> rejects objects for now). */
+Positions3 sample_object_surface(const ObjectConfig<3> &object, double max_spacing, double offset);
 } // namespace apple

@@ -206,8 +206,8 @@ ProjectionStats DfsphSolver<D>::solve_divergence(Particles<D> &p, const SphOpera
     return stats;
 }
 
-// Explicit instantiation. Only D = 2 for now: SphOperators<3> is not compiled yet
-// (BoundarySamples is still 2D), so DfsphSolver<3> would not link.
+// Explicit instantiation for both dimensions.
 // The helper templates above are compiled automatically where DfsphSolver<2> calls them.
 template class DfsphSolver<2>;
+template class DfsphSolver<3>;
 } // namespace apple

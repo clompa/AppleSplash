@@ -38,7 +38,6 @@ template <int D> struct BodyPressureReaction {
 
 /** One projection's ledger. It never changes body velocities or includes contact.
  * Reset once before the solve; accumulate all applied warm/iteration increments.
- * Only D = 2 is compiled for now (reset needs RigidBody<D>, which exists only in 2D).
  */
 template <int D> struct PressureReactions {
     std::vector<BodyPressureReaction<D>> bodies;

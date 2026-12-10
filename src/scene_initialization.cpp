@@ -64,8 +64,11 @@ template <int D> std::size_t initial_fluid_count(const Config<D> &config) {
     return count;
 }
 
-// Explicit instantiation. Only D = 2 for now: the object exclusion uses 2D shapes.
+// Explicit instantiation for both dimensions (3D configs have no objects yet).
 template bool initial_fluid_position_allowed<2>(const Vec<2> &, const Config<2> &);
 template Positions<2> sample_initial_fluid<2>(const Config<2> &);
 template std::size_t initial_fluid_count<2>(const Config<2> &);
+template bool initial_fluid_position_allowed<3>(const Vec<3> &, const Config<3> &);
+template Positions<3> sample_initial_fluid<3>(const Config<3> &);
+template std::size_t initial_fluid_count<3>(const Config<3> &);
 } // namespace apple

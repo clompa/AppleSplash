@@ -45,4 +45,26 @@ template <> struct RigidBody<2> {
     double mass = 0.0, inertia = 0.0; // [kg], [kg*m²]; derived from PHYSICAL geometry.
 };
 using RigidBody2D = RigidBody<2>;
+
+/** 3D rigid snapshot. Same conventions as 2D (y up; position is the world location
+ * of the local origin; the tank uses its lower corner tank.min). Orientation is a unit
+ * quaternion rotating body-local vectors into the world frame (identity = unrotated).
+ * Angular velocity is a world-frame vector [rad/s]; inertia is the body-frame tensor
+ * about the center of mass [kg*m²] (world tensor = R * inertia * R^T).
+ * For now only the static tank uses it; 3D objects come with 3D rigid dynamics.
+ */
+template <> struct RigidBody<3> {
+    Vec3 position = Vec3::Zero();
+    Eigen::Quaterniond orientation = Eigen::Quaterniond::Identity();
+    BodyMotion motion = BodyMotion::Static;
+    std::string id = "tank";
+    BodyShape shape = BodyShape::Tank;
+    double radius = 0.0;          // Physical sphere radius [m]; unused for the tank.
+    Vec3 size = Vec3::Zero();     // Full box dimensions [m], for boxes only.
+    Vec3 linear_velocity = Vec3::Zero();
+    Vec3 angular_velocity = Vec3::Zero();
+    double mass = 0.0;
+    Eigen::Matrix3d inertia = Eigen::Matrix3d::Zero();
+};
+using RigidBody3D = RigidBody<3>;
 } // namespace apple

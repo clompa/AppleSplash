@@ -115,9 +115,9 @@ bool SceneBoundaries<D>::finish_dynamics(const PressureReactions<D> &density,
     return true;
 }
 
-// Explicit instantiation. Only D = 2 for now: the shape sampling, rotation and
-// rigid engine helpers exist only in 2D.
+// Explicit instantiation for both dimensions (3D: tank only, see StaticRigidWorld).
 template class SceneBoundaries<2>;
+template class SceneBoundaries<3>;
 
 template <int D>
 TankBoundaries<D>::TankBoundaries(const Config<D> &config)

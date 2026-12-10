@@ -191,7 +191,7 @@ template <int D> double Simulation<D>::potential_energy() const {
     return sum;
 }
 
-// Explicit instantiation. Only D = 2 for now: SceneBoundaries and the object
-// helpers (object_at_pose, object_distance) exist only in 2D.
+// Explicit instantiation for both dimensions (3D: tank-only scenes for now).
 template class Simulation<2>;
+template class Simulation<3>;
 } // namespace apple

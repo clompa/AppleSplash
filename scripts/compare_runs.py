@@ -147,10 +147,12 @@ def compare_runs(run_a, run_b, rtol=0.0, atol=0.0, quiet=False):
     for relative in sorted(files_a & files_b):
         comparison = compare_file(run_a / relative, run_b / relative, rtol, atol)
         compared += 1
-        max_relative = max(max_relative, comparison.max_relative)
+        description = relative.name in DESCRIPTION_FILES and relative.parent == pathlib.Path(".")
+        # Only result files count towards the reported maximum; description files are notes.
+        if not description:
+            max_relative = max(max_relative, comparison.max_relative)
         if not comparison.differences:
             continue
-        description = relative.name in DESCRIPTION_FILES and relative.parent == pathlib.Path(".")
         if not description:
             ok = False
             differing_files += 1

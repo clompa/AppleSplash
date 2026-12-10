@@ -37,4 +37,8 @@ RigidBody2D initial_body(const ObjectConfig<2> &object, const Config<2> &config)
     return body;
 }
 
+
+RigidBody3D initial_body(const ObjectConfig<3> &, const Config<3> &) {
+    throw std::logic_error("initial_body: 3D objects are not implemented yet");
+}
 } // namespace apple

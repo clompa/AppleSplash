@@ -30,7 +30,9 @@ void PressureReactions<D>::add(std::size_t body, const Vec<D> &sample_position,
     ++sum.applied_pairs;
 }
 
-// Explicit instantiation. Only D = 2 for now: RigidBody<3> does not exist yet.
+// Explicit instantiation for both dimensions.
 template struct BodyPressureReaction<2>;
 template struct PressureReactions<2>;
+template struct BodyPressureReaction<3>;
+template struct PressureReactions<3>;
 } // namespace apple

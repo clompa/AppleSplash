@@ -86,4 +86,54 @@ Positions2 sample_object_surface(const ObjectConfig<2> &object, double max_spaci
         sample_circle_surface(object.radius, max_spacing, offset) :
         sample_rectangle_surface(object.size, max_spacing, offset);
 }
+
+Positions3 sample_tank_surface(const Vec3 &size, double max_spacing, double offset) {
+    if (!size.allFinite() || (size.array() <= 0.0).any() ||
+        !std::isfinite(max_spacing) || max_spacing <= 0.0 ||
+        !std::isfinite(offset) || offset <= 0.0)
+        throw std::invalid_argument("Tank surface sampling requires positive finite dimensions");
+
+    // Grid coordinates per axis, from start to end in equal steps no longer than
+    // max_spacing; the last coordinate is the exact end (rim / outer face).
+    auto coordinates = [&](double start, double end) {
+        const double divisions = std::max(1.0, std::ceil((end - start) / max_spacing));
+        if (!std::isfinite(divisions) || divisions > 1000000)
+            throw std::invalid_argument("Tank surface sampling exceeds one million intervals");
+        const auto count = static_cast<std::size_t>(divisions);
+        std::vector<double> values(count + 1);
+        for (std::size_t k = 0; k <= count; ++k)
+            values[k] = k == count ? end : start + (static_cast<double>(k) / count) * (end - start);
+        return values;
+    };
+    const auto x = coordinates(-offset, size.x() + offset);
+    const auto y = coordinates(-offset, size.y());
+    const auto z = coordinates(-offset, size.z() + offset);
+    const std::size_t nx = x.size(), ny = y.size(), nz = z.size();
+    const double total = static_cast<double>(nx) * nz +
+                         2.0 * (ny - 1) * nz + 2.0 * (ny - 1) * (nx - 2);
+    if (total > 1000000)
+        throw std::invalid_argument("Tank surface sampling exceeds one million samples");
+
+    Positions3 samples;
+    samples.reserve(static_cast<std::size_t>(total));
+    // Floor, including all of its edges and corners.
+    for (std::size_t k = 0; k < nz; ++k)
+        for (std::size_t i = 0; i < nx; ++i)
+            samples.emplace_back(x[i], y[0], z[k]);
+    // x walls: every z, from the second y level up to the rim.
+    for (std::size_t i : {std::size_t{0}, nx - 1})
+        for (std::size_t j = 1; j < ny; ++j)
+            for (std::size_t k = 0; k < nz; ++k)
+                samples.emplace_back(x[i], y[j], z[k]);
+    // z walls: only interior x, since the vertical edges belong to the x walls.
+    for (std::size_t k : {std::size_t{0}, nz - 1})
+        for (std::size_t j = 1; j < ny; ++j)
+            for (std::size_t i = 1; i + 1 < nx; ++i)
+                samples.emplace_back(x[i], y[j], z[k]);
+    return samples;
+}
+
+Positions3 sample_object_surface(const ObjectConfig<3> &, double, double) {
+    throw std::logic_error("sample_object_surface: 3D objects are not implemented yet");
+}
 } // namespace apple

@@ -104,6 +104,10 @@ template <> ObjectConfig<2> parse_object<2>(const Json &j) {
     return object;
 }
 
+template <> ObjectConfig<3> parse_object<3>(const Json &) {
+    throw std::runtime_error("3D objects are not supported yet: scene.objects must be empty");
+}
+
 void require(bool condition, const char *message) {
     if (!condition)
         throw std::runtime_error(message);
@@ -115,6 +119,14 @@ bool positive(double v) { return std::isfinite(v) && v > 0.0; }
 double tank_sample_budget(const Vec2 &tank_size, double boundary_spacing, double offset) {
     return std::ceil((tank_size.x() + 2.0 * offset) / boundary_spacing) +
            2.0 * std::ceil((tank_size.y() + offset) / boundary_spacing);
+}
+
+/** 3D tank: floor (nx+1)(nz+1) plus four walls of ny levels; see sample_tank_surface. */
+double tank_sample_budget(const Vec3 &tank_size, double boundary_spacing, double offset) {
+    const double nx = std::max(1.0, std::ceil((tank_size.x() + 2.0 * offset) / boundary_spacing));
+    const double ny = std::max(1.0, std::ceil((tank_size.y() + offset) / boundary_spacing));
+    const double nz = std::max(1.0, std::ceil((tank_size.z() + 2.0 * offset) / boundary_spacing));
+    return (nx + 1) * (nz + 1) + 2.0 * ny * (nz + 1) + 2.0 * ny * (nx - 1);
 }
 
 /** Checks of one 2D object; adds its boundary samples to the budget. */
@@ -166,6 +178,10 @@ void validate_object(const ObjectConfig<2> &object, const Config<2> &config,
             "Initial object penetrates a finite tank wall");
 }
 
+void validate_object(const ObjectConfig<3> &, const Config<3> &, double &) {
+    throw std::runtime_error("3D objects are not supported yet: scene.objects must be empty");
+}
+
 /** Rerunnable JSON description of one 2D object. */
 Json object_json(const ObjectConfig<2> &object) {
     Json definition = {
@@ -180,6 +196,9 @@ Json object_json(const ObjectConfig<2> &object) {
     else
         definition["size"] = json_array(object.size);
     return definition;
+}
+Json object_json(const ObjectConfig<3> &) {
+    throw std::logic_error("object_json: 3D objects are not implemented yet");
 }
 } // namespace
 
@@ -255,6 +274,9 @@ template <int D> Config<D> Config<D>::parse(const Json &input) {
     if (input.contains("fluid")) {
         const auto &section = input.at("fluid");
         keys(section, {"rest_density", "slice_depth", "gravity", "xsph_epsilon"});
+        // A 2D slice has a depth; a 3D particle has a real volume, so the key makes no sense.
+        if (D == 3 && section.contains("slice_depth"))
+            throw std::runtime_error("fluid.slice_depth exists only in 2D configs");
         config.rest_density = section.value("rest_density", config.rest_density);
         config.slice_depth = section.value("slice_depth", config.slice_depth);
         config.xsph_epsilon = section.value("xsph_epsilon", config.xsph_epsilon);
@@ -277,8 +299,9 @@ template <int D> Config<D> Config<D>::parse(const Json &input) {
         }
     }
 
-    // Default support follows spacing unless explicitly overridden.
-    config.support_radius = 4.0 * config.spacing;
+    // Default support follows spacing unless explicitly overridden: 4 spacings in 2D,
+    // 2 in 3D (about 33 instead of 268 neighbours; the usual 3D choice).
+    config.support_radius = (D == 2 ? 4.0 : 2.0) * config.spacing;
     if (input.contains("kernel")) {
         const auto &section = input.at("kernel");
         keys(section, {"type", "support_radius"});
@@ -508,7 +531,6 @@ template <int D> Json Config<D>::json() const {
         // Physical material and spatial resolution are recorded independently.
         {"fluid",
          {{"rest_density", rest_density},
-          {"slice_depth", slice_depth},
           {"gravity", json_array(gravity)},
           {"xsph_epsilon", xsph_epsilon}}},
         {"sampling", {{"particle_spacing", spacing}, {"expected_particle_count", particle_count()}}},
@@ -536,6 +558,8 @@ template <int D> Json Config<D>::json() const {
           {"cfl", cfl},
           {"adaptive", adaptive}}},
         {"output", {{"frame_interval", frame_interval}, {"write_frames", write_frames}}}};
+    if (D == 2)
+        j["fluid"]["slice_depth"] = slice_depth; // 2D only
     j["rigid_contact"] = {{"enabled", rigid_contact.enabled}, {"restitution", rigid_contact.restitution},
         {"restitution_threshold", rigid_contact.restitution_threshold},
         {"max_solver_iterations", rigid_contact.max_solver_iterations},
@@ -551,7 +575,7 @@ template <int D> Json Config<D>::json() const {
     return j;
 }
 
-// Explicit instantiation. Only D = 2 for now: the object helpers and the tank sample
-// budget above exist only in 2D, and the initial fluid sampling is compiled for 2D.
+// Explicit instantiation for both dimensions (3D: no objects yet).
 template struct Config<2>;
+template struct Config<3>;
 } // namespace apple

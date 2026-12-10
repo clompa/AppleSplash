@@ -60,9 +60,7 @@ int main(int argc, char **argv) {
     switch (dimension) {
     case 2:
         return run<2>(argv[1], argv[2]);
-    default:
-        // Simulation<3> is not compiled yet: 3D scenes (tank sampling, bodies) come next.
-        std::cerr << "Error: dimension " << dimension << " is not supported yet (only 2D)\n";
-        return 1;
+    default: // config_dimension only returns 2 or 3
+        return run<3>(argv[1], argv[2]);
     }
 }

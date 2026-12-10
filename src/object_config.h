@@ -26,8 +26,17 @@ template <> struct ObjectConfig<2> {
     Vec2 size{0.0, 0.0}; // Full rectangle dimensions [m]; radius is circle-only.
 };
 
-/** 3D objects do not exist yet (they come with 3D rigid bodies). This empty
- * placeholder only lets a Config<3> hold its (always empty) object list.
+/** 3D objects are not supported yet: Config<3> rejects any object. This struct holds
+ * only the fields that dimension-generic code refers to, so that code compiles for
+ * D = 3. The full 3D object (orientation, velocities, density, shapes) is defined
+ * together with 3D rigid dynamics.
  */
-template <> struct ObjectConfig<3> {};
+template <> struct ObjectConfig<3> {
+    std::string id;
+    BodyShape shape = BodyShape::Circle;
+    BodyMotion motion = BodyMotion::Static;
+    Vec3 position = Vec3::Zero();
+    double radius = 0.0;
+    Vec3 size = Vec3::Zero();
+};
 } // namespace apple
