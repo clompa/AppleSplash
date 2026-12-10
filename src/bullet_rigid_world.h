@@ -21,11 +21,11 @@ class BulletRigidWorld {
     /** Consume actual applied pressure impulses once; angular impulses are
      * translated from each fluid stage's origin to the current center of mass.
      */
-    void apply_pressure(const PressureReactions &density, const PressureReactions &divergence);
+    void apply_pressure(const PressureReactions<2> &density, const PressureReactions<2> &divergence);
     /** Advance exactly dt, with gravity and solid contact, then record impulses.
      * Large solid motion is divided explicitly; there is no hidden time accumulator.
      */
-    void step(double dt, RigidContactStats &stats);
+    void step(double dt, RigidContactStats<2> &stats);
 
   private:
     struct Impl;

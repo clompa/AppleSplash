@@ -39,8 +39,9 @@ class SceneBoundaries {
     /** Predict SPH boundary velocities only; Bullet applies physical gravity later. */
     bool predict_dynamics(const Vec2 &gravity, double dt);
     /** Apply reactions and step Bullet only AFTER both fluid stages. */
-    bool finish_dynamics(const PressureReactions &density, const PressureReactions &divergence,
-                         double dt, RigidContactStats &contact);
+    bool finish_dynamics(const PressureReactions<2> &density,
+                         const PressureReactions<2> &divergence, double dt,
+                         RigidContactStats<2> &contact);
 
   private:
     std::vector<RigidBody2D> bodies_;
@@ -89,8 +90,7 @@ template <int D> std::array<TankWall, tank_wall_count<D>> tank_walls(const Box<D
 /** Finite, frictionless tank contact, separate from SPH sample ownership, in D dimensions.
  * Persistent side labels resolve contact roundoff and allow spills above the rim.
  * Positions are never clipped. All contact work is accumulated in StepStats.
- * Only TankBoundaries<2> is compiled for now: StepStats records the contact impulse
- * and its angular impulse as 2D quantities (made generic in a later step).
+ * Compiled for D = 2 and D = 3.
  */
 template <int D> class TankBoundaries {
   public:
@@ -98,10 +98,10 @@ template <int D> class TankBoundaries {
     void reset_contacts(std::size_t particle_count);
     /** Restrict swept crossings before advection, or inward velocity at contact afterward. */
     void constrain_velocity(Particles<D> &particles, double dt, bool before_advection,
-                            StepStats &stats);
+                            StepStats<D> &stats);
     /** Inspect an actual displacement without changing position or velocity. */
     void check_crossing(std::size_t i, const Vec<D> &previous, const Vec<D> &next,
-                        StepStats &stats) const;
+                        StepStats<D> &stats) const;
 
   private:
     static constexpr int wall_count = tank_wall_count<D>;

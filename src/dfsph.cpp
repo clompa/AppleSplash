@@ -102,7 +102,7 @@ double pressure_residual(const std::vector<double> &residual,
 
 template <int D>
 void finish_stats(ProjectionStats &stats, const Particles<D> &p, double mass, double initial_energy,
-                  double initial_contact, const StepStats &step, double tolerance) {
+                  double initial_contact, const StepStats<D> &step, double tolerance) {
     stats.converged = stats.final_pressure_mean <= tolerance;
     stats.kinetic_change = kinetic_energy(p, mass) - initial_energy;
     stats.contact_kinetic_change = step.contact_kinetic_change - initial_contact;
@@ -117,7 +117,7 @@ template <int D> void DfsphSolver<D>::reset_history() {
 template <int D>
 ProjectionStats DfsphSolver<D>::solve_density(Particles<D> &p, const SphOperators<D> &geometry,
                                               TankBoundaries<D> &walls, double dt, double mass,
-                                              StepStats &step, PressureReactions *reactions) {
+                                              StepStats<D> &step, PressureReactions<D> *reactions) {
     require_timestep(dt);
     ProjectionStats stats;
     const double initial_energy = kinetic_energy(p, mass);
@@ -164,7 +164,7 @@ ProjectionStats DfsphSolver<D>::solve_density(Particles<D> &p, const SphOperator
 template <int D>
 ProjectionStats DfsphSolver<D>::solve_divergence(Particles<D> &p, const SphOperators<D> &geometry,
                                                  TankBoundaries<D> &walls, double dt, double mass,
-                                                 StepStats &step, PressureReactions *reactions) {
+                                                 StepStats<D> &step, PressureReactions<D> *reactions) {
     require_timestep(dt);
     ProjectionStats stats;
     const double initial_energy = kinetic_energy(p, mass);
@@ -206,8 +206,8 @@ ProjectionStats DfsphSolver<D>::solve_divergence(Particles<D> &p, const SphOpera
     return stats;
 }
 
-// Explicit instantiation. Only D = 2 for now: StepStats and PressureReactions are
-// still 2D types (TankBoundaries<3> needs them too), so DfsphSolver<3> would not compile yet.
+// Explicit instantiation. Only D = 2 for now: SphOperators<3> is not compiled yet
+// (BoundarySamples is still 2D), so DfsphSolver<3> would not link.
 // The helper templates above are compiled automatically where DfsphSolver<2> calls them.
 template class DfsphSolver<2>;
 } // namespace apple

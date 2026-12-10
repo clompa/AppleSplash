@@ -17,21 +17,22 @@ struct RigidContactSettings {
 /** One applied Bullet normal-contact impulse. A step may have several such
  * records at different solid substeps/origins. Angular units are kg*m²/s.
  * Time is a substep endpoint, not an analytic continuous time of impact.
+ * Fields are filled by the adapter (no defaults), as before.
  */
-struct RigidContactEvent {
+template <int D> struct RigidContactEvent {
     std::size_t body, wall;
     double time, normal_before, normal_after, kinetic_change;
-    Vec2 point, normal, origin, impulse;
-    double angular_impulse;
-
+    Vec<D> point, normal, origin, impulse;
+    Angular<D> angular_impulse;
 };
-struct RigidContactStats {
-    std::vector<RigidContactEvent> events;
-    Vec2 impulse{0, 0};            // Total impulse delivered TO dynamic bodies.
-    double world_angular_impulse = 0.0, kinetic_change = 0.0;
+template <int D> struct RigidContactStats {
+    std::vector<RigidContactEvent<D>> events;
+    Vec<D> impulse = Vec<D>::Zero(); // Total impulse delivered TO dynamic bodies.
+    Angular<D> world_angular_impulse = zero_angular<D>();
+    double kinetic_change = 0.0;
     double max_penetration = 0.0;
     int substeps = 0;
-    // Completion reports finite planar state, not constraint convergence.
+    // Completion reports finite rigid state, not constraint convergence.
     bool step_completed = true;
 };
 

@@ -146,7 +146,7 @@ void static_boundary_paper_test() {
                         const auto expected = paper_iteration(c, p, dt, density, nullptr, &boundary);
                         const auto fluid_only = paper_iteration(c, p, dt, density);
                         auto contact = distant_contact_segments(c, p.position.size());
-                        StepStats step;
+                        StepStats<2> step;
                         DfsphSolver<2> solver({1e-12, 1e-12, 1.0, 1, 1, 1, false});
 
                         // One cold, full update is compared with literal per-depth
@@ -203,7 +203,7 @@ void static_boundary_floor_test() {
          "static wall uses the converted denominator floor");
     const auto expected = paper_iteration(c, p, 0.001, false, nullptr, &boundary);
     auto contact = distant_contact_segments(c, 1);
-    StepStats step;
+    StepStats<2> step;
     DfsphSolver<2> solver({1e-30, 1e-30, 1.0, 1, 1, 1, false});
     solver.solve_divergence(p, geometry, contact, 0.001, c.mass(), step);
     near((p.velocity[0]-expected[0]).norm(), 0.0, 1e-13, "clamped static wall correction");
@@ -227,7 +227,7 @@ void sparse_and_singular_test() {
          "normalized floor equals mass-form floor");
     TankBoundaries<2> walls(c);
     walls.reset_contacts(2);
-    StepStats step;
+    StepStats<2> step;
     DfsphSolver<2> solver({1e-30, 1e-30, 1, 1, 1, 1, false});
     const auto expected = paper_iteration(c, p, 0.001, false);
     const double before = p.velocity[0].x();
@@ -384,7 +384,7 @@ void changing_support_warm_test() {
     TankBoundaries<2> walls(c);
     walls.reset_contacts(2);
     DfsphSolver<2> solver({1e-8, 1e-8, .25, 2, 1, 200, true});
-    StepStats step;
+    StepStats<2> step;
     solver.solve_divergence(p, geometry, walls, .001, c.mass(), step);
     p.position[1] = {.55, .5};
     p.velocity = {{1, 0}, {-1, 0}};

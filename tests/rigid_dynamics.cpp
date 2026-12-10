@@ -77,7 +77,7 @@ void properties_and_impulses(BodyShape shape) {
 
     // Independent impulse mechanics, including conversion from a shifted origin.
     const auto before = body;
-    BodyPressureReaction d, v;
+    BodyPressureReaction<2> d, v;
     d.origin = body.position + Vec2(0.1, 0);
     v.origin = body.position;
     d.iterations.linear = {0, 0.2};
@@ -85,13 +85,13 @@ void properties_and_impulses(BodyShape shape) {
     v.warm_start.linear = {-0.1, 0};
     const double dt = 0.01;
     BulletRigidWorld world(scene(shape), {boundaries.bodies()[0], before});
-    PressureReactions density, divergence;
+    PressureReactions<2> density, divergence;
     density.reset({boundaries.bodies()[0], before});
     divergence.reset({boundaries.bodies()[0], before});
     density.bodies[1] = d;
     divergence.bodies[1] = v;
     world.apply_pressure(density, divergence);
-    RigidContactStats contact;
+    RigidContactStats<2> contact;
     world.step(dt, contact);
     body = world.snapshot()[1];
     const Vec2 velocity = before.linear_velocity + Vec2(0, -dt) + Vec2(-0.1, 0.2)/before.mass;

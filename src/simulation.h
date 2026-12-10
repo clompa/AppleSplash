@@ -122,7 +122,7 @@ class Simulation {
      * Includes per-body pressure impulses for both stages. Dynamic bodies consume
      * these after the solves; static and prescribed bodies only record them.
      */
-    const StepStats &stats() const {
+    const StepStats<2> &stats() const {
         return stats_;
     }
 
@@ -139,7 +139,7 @@ class Simulation {
     SphOperators<2> operators_;
     double time_ = 0.0, previous_dt_;
     std::size_t step_count_ = 0;
-    StepStats stats_;
+    StepStats<2> stats_;
     DfsphSolver<2> solver_;
     void prepare_geometry();
     void predict_velocity(const Vec2 &acceleration, double dt);

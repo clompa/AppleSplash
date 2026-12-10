@@ -7,7 +7,7 @@ namespace apple {
 template <int D>
 double choose_timestep(const Config<D> &config, const Particles<D> &particles, double time,
                        double previous_dt, std::size_t step_count,
-                       const std::vector<RigidBody2D> &bodies) {
+                       const std::vector<RigidBody<D>> &bodies) {
     double dt = config.initial_dt;
 
     // Bound the speed of the entire PHYSICAL surface, including rotating corners.
@@ -18,10 +18,12 @@ double choose_timestep(const Config<D> &config, const Particles<D> &particles, d
         if (body.motion == BodyMotion::Static)
             continue;
         const double radius = body.shape == BodyShape::Circle ? body.radius : 0.5 * body.size.norm();
-        boundary_speed = std::max(boundary_speed,
-            body.linear_velocity.norm() + std::abs(body.angular_velocity) * radius);
+        // |omega|: std::abs in 2D, the vector norm in 3D. |omega|² equals omega*omega
+        // bitwise in 2D, since std::abs only clears the sign bit.
+        const double spin = magnitude(body.angular_velocity);
+        boundary_speed = std::max(boundary_speed, body.linear_velocity.norm() + spin * radius);
         boundary_acceleration = std::max(boundary_acceleration,
-            body.angular_velocity * body.angular_velocity * radius +
+            spin * spin * radius +
             (body.motion == BodyMotion::Dynamic ? config.gravity.norm() : 0.0));
     }
 
@@ -54,6 +56,6 @@ double choose_timestep(const Config<D> &config, const Particles<D> &particles, d
 
 // Explicit instantiation of the function template for D = 2.
 template double choose_timestep<2>(const Config<2> &, const Particles<2> &, double, double,
-                                   std::size_t, const std::vector<RigidBody2D> &);
+                                   std::size_t, const std::vector<RigidBody<2>> &);
 
 } // namespace apple

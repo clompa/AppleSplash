@@ -20,21 +20,23 @@ struct ProjectionStats {
 
 /**
  * @brief Diagnostics for the most recently completed timestep, not cumulative totals.
+ * D-dimensional: impulses are Vec<D>, angular impulses Angular<D> (scalar in 2D).
  */
-struct StepStats {
+template <int D> struct StepStats {
     double dt = 0.0, wall_seconds = 0.0;
     ProjectionStats density, divergence;
     // Body impulses from pressure only; tank contact remains in contact_impulse.
-    PressureReactions density_pressure, divergence_pressure;
-    RigidContactStats rigid_contact;
+    PressureReactions<D> density_pressure, divergence_pressure;
+    RigidContactStats<D> rigid_contact;
     // Endpoint containment diagnostic: physical fluid centers, no runtime deletion.
     std::size_t fluid_object_entered = 0;
     std::size_t wall_contacts = 0;
     double contact_kinetic_change = 0.0, wall_crossing_depth = 0.0;
     // Standalone contact when divergence pressure is disabled; not projection work.
     double post_advection_contact_kinetic_change = 0.0;
-    Vec2 contact_impulse{0.0, 0.0};
-    double contact_world_angular_impulse = 0.0; // Fluid–tank contact, about world origin.
+    Vec<D> contact_impulse = Vec<D>::Zero();
+    // Fluid–tank contact, about the world origin.
+    Angular<D> contact_world_angular_impulse = zero_angular<D>();
 };
 
 } // namespace apple

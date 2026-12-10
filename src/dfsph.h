@@ -15,8 +15,8 @@ struct SolverSettings {
  * Geometry stays fixed during each solve. Wall contact is the retained tank
  * approximation and is called explicitly, separately from residual evaluation.
  * The algorithm itself contains no dimension; D only selects the particle and
- * geometry types. Only DfsphSolver<2> is compiled for now (StepStats and the pressure
- * ledger are still 2D).
+ * geometry types. Only DfsphSolver<2> is compiled for now (the boundary samples
+ * used by SphOperators are still 2D).
  */
 template <int D> class DfsphSolver {
   public:
@@ -27,11 +27,11 @@ template <int D> class DfsphSolver {
      * Measurement/contact calls never write it; only applied pressure increments do.
      */
     ProjectionStats solve_density(Particles<D> &particles, const SphOperators<D> &geometry,
-                                  TankBoundaries<D> &walls, double dt, double mass, StepStats &step,
-                                  PressureReactions *reactions = nullptr);
+                                  TankBoundaries<D> &walls, double dt, double mass, StepStats<D> &step,
+                                  PressureReactions<D> *reactions = nullptr);
     ProjectionStats solve_divergence(Particles<D> &particles, const SphOperators<D> &geometry,
                                      TankBoundaries<D> &walls, double dt, double mass,
-                                     StepStats &step, PressureReactions *reactions = nullptr);
+                                     StepStats<D> &step, PressureReactions<D> *reactions = nullptr);
 
   private:
     SolverSettings settings_;

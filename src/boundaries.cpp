@@ -110,9 +110,9 @@ bool SceneBoundaries::predict_dynamics(const Vec2 &gravity, double dt) {
     return dynamic;
 }
 
-bool SceneBoundaries::finish_dynamics(const PressureReactions &density,
-                                      const PressureReactions &divergence, double dt,
-                                      RigidContactStats &contact) {
+bool SceneBoundaries::finish_dynamics(const PressureReactions<2> &density,
+                                      const PressureReactions<2> &divergence, double dt,
+                                      RigidContactStats<2> &contact) {
     // Static-only scenes need no solid work. Kinematic scenes still step the
     // engine so it follows prescribed geometry and diagnoses solid intersections.
     const bool moving = std::any_of(bodies_.begin(), bodies_.end(), [](const auto &body) {
@@ -153,7 +153,7 @@ template <int D> void TankBoundaries<D>::reset_contacts(std::size_t particle_cou
 
 template <int D>
 void TankBoundaries<D>::constrain_velocity(Particles<D> &particles, double dt,
-                                           bool before_advection, StepStats &stats) {
+                                           bool before_advection, StepStats<D> &stats) {
     // Explicit frictionless, zero-restitution contact. Boundary SPH support alone
     // cannot prevent an under-dense free-surface particle from entering a wall.
     // Constrain velocities, never clip positions after integration.
@@ -205,20 +205,21 @@ void TankBoundaries<D>::constrain_velocity(Particles<D> &particles, double dt,
                 constrain_wall(wall_id);
 
         // Log only the velocity change caused by this explicit wall constraint.
-        // (StepStats is still 2D: contact_impulse is a Vec2, the angular impulse a scalar.)
+        // The angular impulse about the world origin is a scalar in 2D, a vector in 3D.
         if ((velocity - velocity_before).squaredNorm() > 0.0) {
             ++stats.wall_contacts;
             stats.contact_kinetic_change +=
                 0.5 * mass_ * (velocity.squaredNorm() - velocity_before.squaredNorm());
             stats.contact_impulse += mass_ * (velocity - velocity_before);
-            stats.contact_world_angular_impulse += cross2(position, mass_*(velocity-velocity_before));
+            stats.contact_world_angular_impulse +=
+                cross(position, Vec<D>(mass_ * (velocity - velocity_before)));
         }
     }
 }
 
 template <int D>
 void TankBoundaries<D>::check_crossing(std::size_t i, const Vec<D> &previous, const Vec<D> &next,
-                                       StepStats &stats) const {
+                                       StepStats<D> &stats) const {
     auto check_wall = [&](int id) {
         const TankWall &wall = walls_[id];
         const int axis = wall.axis;
@@ -246,6 +247,8 @@ void TankBoundaries<D>::check_crossing(std::size_t i, const Vec<D> &previous, co
         check_wall(id);
 }
 
-// Explicit instantiation. Only D = 2 for now: StepStats is still 2D.
+// Explicit instantiation for both dimensions: everything the tank clamp uses
+// (Config<D> fields, Particles<D>, StepStats<D>) is now generic.
 template class TankBoundaries<2>;
+template class TankBoundaries<3>;
 } // namespace apple

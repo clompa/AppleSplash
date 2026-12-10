@@ -31,7 +31,7 @@ template <int D> class SphOperators {
      * It contains the boundary response already; no separate wall pressure is added.
      */
     void apply_pressure(Particles<D> &particles, const std::vector<double> &coefficients,
-                        PressureReactions *reactions = nullptr,
+                        PressureReactions<D> *reactions = nullptr,
                         PressureApplication source = PressureApplication::Iteration) const;
     /** XSPH velocity smoothing (artificial viscosity), applied as a velocity filter:
      * v_i += epsilon * sum_j w_ij (v_j - v_i),  w_ij = A W_ij / ((s_i + s_j) / 2).

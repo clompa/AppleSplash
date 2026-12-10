@@ -51,7 +51,7 @@ double angular_momentum(const Particles<2> &p, double mass) {
 }
 
 void check_balance(const Particles<2> &before, const Particles<2> &after, double mass,
-                   const PressureReactions &reactions) {
+                   const PressureReactions<2> &reactions) {
     Vec2 balance = momentum(after, mass) - momentum(before, mass);
     double angular = angular_momentum(after, mass) - angular_momentum(before, mass);
     // Convert each spin impulse about its solve origin into a WORLD-origin
@@ -74,7 +74,7 @@ void signed_pair_reference(BodyShape shape, double depth) {
     p.velocity.assign(p.position.size(), Vec2(0.02, -0.03));
     SphOperators<2> geometry(c, samples);
     geometry.rebuild(p, samples);
-    PressureReactions reactions;
+    PressureReactions<2> reactions;
     reactions.reset(boundaries.bodies());
     const auto before = p;
     const std::vector<double> coefficients = {0.002, -0.003, 0.004, -0.001};
@@ -143,10 +143,10 @@ void solver_warm_start(BodyShape shape, bool density) {
     control_walls.reset_contacts(1);
     const SolverSettings settings{1e-8, 1e-8, 0.25, 2, 1, 200, true};
     DfsphSolver<2> solver(settings), control(settings);
-    PressureReactions reactions;
+    PressureReactions<2> reactions;
     for (int round = 0; round < 2; ++round) {
         auto p = initial, unmeasured = initial;
-        StepStats step, control_step;
+        StepStats<2> step, control_step;
         reactions.reset(boundaries.bodies());
         if (density) {
             solver.solve_density(p, geometry, walls, 0.01, c.mass(), step, &reactions);

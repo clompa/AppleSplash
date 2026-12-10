@@ -27,7 +27,7 @@ struct Frame {
     std::vector<double> density_error, divergence, speed, neighbors;
     double time = 0.0;
     std::vector<RigidBody2D> bodies; // Optional for historical fluid-only recordings.
-    std::vector<RigidContactEvent> contacts; // Absolute event times for display/replay.
+    std::vector<RigidContactEvent<2>> contacts; // Absolute event times for display/replay.
 };
 
 /**
@@ -68,7 +68,7 @@ class Recorder {
     // Output ownership and the last successfully recorded energy reference.
     std::filesystem::path directory_;
     std::ofstream diagnostics_, frames_, pressure_reactions_, rigid_contacts_;
-    std::vector<RigidContactEvent> pending_contacts_; // Since previous saved frame.
+    std::vector<RigidContactEvent<2>> pending_contacts_; // Since previous saved frame.
     double initial_energy_, last_energy_ = initial_energy_, last_divergence_rms_ = 0.0;
     double initial_coupled_energy_ = 0.0, last_coupled_energy_ = 0.0;
     bool has_coupled_energy_ = false;

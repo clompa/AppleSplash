@@ -155,7 +155,7 @@ void SphOperators<D>::apply_xsph(Particles<D> &particles, double epsilon) const 
 template <int D>
 void SphOperators<D>::apply_pressure(Particles<D> &particles,
                                      const std::vector<double> &coefficients,
-                                     PressureReactions *reactions, PressureApplication source) const {
+                                     PressureReactions<D> *reactions, PressureApplication source) const {
     for_each_particle(particles.velocity.size(), [&](std::size_t i) {
         // Own constraint: G_i includes both fluid and Akinci boundary gradients.
         // Its boundary part is -c_i sum_b V_b grad W_ib (no boundary coefficient).
@@ -186,7 +186,7 @@ void SphOperators<D>::apply_pressure(Particles<D> &particles,
     }
 }
 
-// Explicit instantiation. Only D = 2 for now: BoundarySamples and PressureReactions
-// are still 2D types, so SphOperators<3> would not compile yet.
+// Explicit instantiation. Only D = 2 for now: BoundarySamples is still a 2D type,
+// so SphOperators<3> would not compile yet.
 template class SphOperators<2>;
 } // namespace apple

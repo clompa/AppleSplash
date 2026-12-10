@@ -220,7 +220,7 @@ struct BulletRigidWorld::Impl {
      * Point velocities bracket the substep, not an exact continuous impact time.
      * Event work is the work of each normal impulse in deterministic ledger order.
      */
-    void record_contacts(std::vector<RigidBody2D> before, double elapsed, RigidContactStats &stats) {
+    void record_contacts(std::vector<RigidBody2D> before, double elapsed, RigidContactStats<2> &stats) {
         for (int m = 0; m < dispatcher.getNumManifolds(); ++m) {
             const auto *manifold = dispatcher.getManifoldByIndexInternal(m);
             const auto *a = manifold->getBody0(), *b = manifold->getBody1();
@@ -271,7 +271,7 @@ BulletRigidWorld::BulletRigidWorld(const Config<2> &config, const std::vector<Ri
 BulletRigidWorld::~BulletRigidWorld() = default;
 std::vector<RigidBody2D> BulletRigidWorld::snapshot() const { return impl_->state; }
 
-void BulletRigidWorld::apply_pressure(const PressureReactions &density, const PressureReactions &divergence) {
+void BulletRigidWorld::apply_pressure(const PressureReactions<2> &density, const PressureReactions<2> &divergence) {
     auto &world = *impl_;
     for (std::size_t id = 1; id < world.state.size(); ++id) {
         if (world.state[id].motion != BodyMotion::Dynamic) continue;
@@ -290,7 +290,7 @@ void BulletRigidWorld::apply_pressure(const PressureReactions &density, const Pr
     world.pull_state();
 }
 
-void BulletRigidWorld::step(double dt, RigidContactStats &stats) {
+void BulletRigidWorld::step(double dt, RigidContactStats<2> &stats) {
     auto &w = *impl_;
     try {
         const int count = w.substeps(dt);

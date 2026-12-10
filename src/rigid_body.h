@@ -17,6 +17,14 @@ inline const char *motion_name(BodyMotion motion) {
     return "unknown";
 }
 
+/** Rigid-body snapshot in D dimensions. The layout depends on D (orientation is an
+ * angle in 2D but a rotation in 3D), so each dimension has its own definition
+ * (an "explicit specialization"). Generic code only uses the members both share:
+ * position, motion, shape, id, radius, size, linear_velocity, angular_velocity
+ * (an Angular<D>), mass. RigidBody<3> is defined when 3D bodies are added.
+ */
+template <int D> struct RigidBody;
+
 /** Engine-independent 2D rigid snapshot (Bullet owns physical state at runtime).
  * A body ID is its stable index in the owning body array.
  * position is the world location of the local origin [m], not necessarily a
@@ -24,7 +32,7 @@ inline const char *motion_name(BodyMotion motion) {
  * Circle/rectangle origins are their centers of mass. The static tank uses its
  * lower-left corner as origin and has no finite physical mass/inertia here.
  */
-struct RigidBody2D {
+template <> struct RigidBody<2> {
     Vec2 position{0.0, 0.0};
     double angle = 0.0;
     BodyMotion motion = BodyMotion::Static;
@@ -36,4 +44,5 @@ struct RigidBody2D {
     double angular_velocity = 0.0; // Counterclockwise [rad/s].
     double mass = 0.0, inertia = 0.0; // [kg], [kg*m²]; derived from PHYSICAL geometry.
 };
+using RigidBody2D = RigidBody<2>;
 } // namespace apple

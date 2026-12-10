@@ -348,6 +348,111 @@ void tank_walls_test() {
         vertical += w.axis == 1 ? 1 : 0;
     check(vertical == 1, "3D tank top is open: the floor is the only wall normal to y");
 }
+
+// Tank clamp on a single particle in the unit tank [0,1]^D, called directly (no SPH):
+// the swept constraint before advection, then the actual move and the crossing check.
+template <int D> Config<D> unit_tank() {
+    Config<D> c;
+    c.tank.min.setZero();
+    c.tank.max.setOnes();
+    c.spacing = 0.02;
+    return c;
+}
+template <int D>
+Vec<D> clamp_and_move(const Config<D> &c, Particles<D> &p, StepStats<D> &stats, double dt) {
+    TankBoundaries<D> walls(c);
+    walls.reset_contacts(p.position.size());
+    walls.constrain_velocity(p, dt, true, stats);
+    const Vec<D> next = p.position[0] + dt * p.velocity[0];
+    walls.check_crossing(0, p.position[0], next, stats);
+    return next;
+}
+template <int D> Particles<D> one_particle(const Vec<D> &x, const Vec<D> &v) {
+    Particles<D> p;
+    p.position = {x};
+    p.velocity = {v};
+    return p;
+}
+template <int D> bool inside_tank(const Config<D> &c, const Vec<D> &x) {
+    return (x.array() >= c.tank.min.array() - 1e-12).all() &&
+           (x.array() <= c.tank.max.array() + 1e-12).all();
+}
+
+void tank_clamp_3d_test() {
+    const auto c = unit_tank<3>();
+    const double dt = 0.01;
+    {
+        // Fresh 3D statistics must start at an exact zero vector (Eigen does not zero by default).
+        StepStats<3> fresh;
+        check(fresh.contact_world_angular_impulse == Vec3::Zero() &&
+                  fresh.contact_impulse == Vec3::Zero(),
+              "3D step statistics start at zero");
+        check(Impulse<3>{}.angular == Vec3::Zero(), "3D pressure impulse starts at zero");
+    }
+    {
+        // Heading into the z-max wall at 10 m/s from 5 cm away: the normal velocity is
+        // capped to 0.05 / 0.01 = 5 m/s so it stops on the wall; x and y are untouched.
+        StepStats<3> stats;
+        const Vec3 x0(0.5, 0.5, 0.95), v0(1.0, 0.0, 10.0);
+        auto p = one_particle<3>(x0, v0);
+        const Vec3 next = clamp_and_move(c, p, stats, dt);
+        near(p.velocity[0].z(), 5.0, 1e-9, "3D z-max wall caps the normal velocity");
+        check(p.velocity[0].x() == 1.0 && p.velocity[0].y() == 0.0,
+              "3D wall is frictionless: tangential velocity unchanged");
+        near(next.z(), 1.0, 1e-12, "3D particle stops on the z-max wall");
+        check(stats.wall_contacts == 1, "3D wall contact is counted");
+        const Vec3 impulse = c.mass() * (p.velocity[0] - v0);
+        near((stats.contact_impulse - impulse).norm(), 0.0, 1e-15, "3D contact impulse");
+        // Angular impulse about the origin is the VECTOR x0 x J (in 2D it was a scalar).
+        near((stats.contact_world_angular_impulse - x0.cross(impulse)).norm(), 0.0, 1e-15,
+             "3D contact angular impulse is x cross J");
+        check(stats.wall_crossing_depth == 0.0, "3D clamp leaves no crossing");
+    }
+    {
+        // Same motion, but above the rim (y = 1.2 > 1): the finite wall lets it spill.
+        StepStats<3> stats;
+        const Vec3 v0(0.0, 0.0, 10.0);
+        auto p = one_particle<3>(Vec3(0.5, 1.2, 0.95), v0);
+        const Vec3 next = clamp_and_move(c, p, stats, dt);
+        check(p.velocity[0] == v0 && next.z() > 1.0, "3D above-rim particle spills over");
+        check(stats.wall_contacts == 0 && stats.wall_crossing_depth == 0.0,
+              "3D spilling is neither contact nor penetration");
+    }
+}
+
+// Corner: the particle aims at the edge where two walls meet. Walls are processed in
+// list order; the EARLIER wall first sees a hit point beyond the later wall (outside
+// its finite extent) and ignores it. Only after the later wall has reduced the velocity
+// does the second pass find the hit inside the earlier wall and cap it too. With one
+// pass the particle would leave through the earlier wall.
+void tank_clamp_corner_test() {
+    const double dt = 0.01;
+    {
+        // 2D, floor (wall 0) and x-max (wall 2). Pass 1: floor hit at x = 1.02 -> ignored;
+        // x-max caps vx to 3. Pass 2: floor hit at x = 0.985 -> vy capped to -5.
+        const auto c = unit_tank<2>();
+        StepStats<2> stats;
+        auto p = one_particle<2>(Vec2(0.97, 0.05), Vec2(10.0, -10.0));
+        const Vec2 next = clamp_and_move(c, p, stats, dt);
+        near(p.velocity[0].x(), 3.0, 1e-9, "2D corner: x-max caps vx");
+        near(p.velocity[0].y(), -5.0, 1e-9, "2D corner: second pass caps vy at the floor");
+        check(inside_tank(c, next) && stats.wall_crossing_depth == 0.0,
+              "2D corner: particle stays in the tank");
+    }
+    {
+        // 3D vertical edge, x-max (wall 2) and z-max (wall 4). Pass 1: x-max hit at
+        // z = 1.02 -> ignored; z-max caps vz to 3. Pass 2: x-max hit at z = 0.985 -> vx = 5.
+        const auto c = unit_tank<3>();
+        StepStats<3> stats;
+        auto p = one_particle<3>(Vec3(0.95, 0.5, 0.97), Vec3(10.0, 0.0, 10.0));
+        const Vec3 next = clamp_and_move(c, p, stats, dt);
+        near(p.velocity[0].x(), 5.0, 1e-9, "3D edge: second pass caps vx at x-max");
+        near(p.velocity[0].z(), 3.0, 1e-9, "3D edge: z-max caps vz");
+        check(p.velocity[0].y() == 0.0, "3D edge: vertical velocity untouched");
+        check(inside_tank(c, next) && stats.wall_crossing_depth == 0.0,
+              "3D edge: particle stays in the tank");
+    }
+}
 void roundoff_contact_test() {
     auto c = small();
     c.block = {{0.5, 0.5}, {0.525, 0.525}};
@@ -396,6 +501,8 @@ int main() {
         dam_and_recording_test();
         finite_wall_test();
         tank_walls_test();
+        tank_clamp_3d_test();
+        tank_clamp_corner_test();
         roundoff_contact_test();
         adaptive_test();
         std::cout << "All physics/configuration/recording checks passed\n";

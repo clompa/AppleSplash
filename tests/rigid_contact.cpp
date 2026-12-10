@@ -47,9 +47,9 @@ void dry_impacts() {
         auto b = body(shape);
         b.linear_velocity = {0, -2};
         BulletRigidWorld world(c, {RigidBody2D{}, b});
-        RigidContactStats contacts;
+        RigidContactStats<2> contacts;
         for (int step = 0; step < 400; ++step) {
-            RigidContactStats current;
+            RigidContactStats<2> current;
             const auto before = world.snapshot()[1];
             world.step(0.001, current);
             const auto after = world.snapshot()[1];
@@ -71,7 +71,7 @@ void dry_impacts() {
     b.linear_velocity = {0.1, -2};
     BulletRigidWorld bounce(c, {RigidBody2D{}, b});
     for (int step = 0; step < 300; ++step) {
-        RigidContactStats contacts;
+        RigidContactStats<2> contacts;
         bounce.step(0.001, contacts);
     }
     check(std::abs(bounce.snapshot()[1].linear_velocity.y()-1) < 0.01, "configured restitution");
@@ -91,7 +91,7 @@ void persistent_contact_ledger() {
     BulletRigidWorld world(c, {RigidBody2D{}, b});
     for (int step = 0; step < 400; ++step) {
         const auto before = world.snapshot()[1];
-        RigidContactStats contact;
+        RigidContactStats<2> contact;
         world.step(0.001, contact);
         const auto after = world.snapshot()[1];
         near((b.mass*(after.linear_velocity-before.linear_velocity-0.001*c.gravity)-contact.impulse).norm(),
@@ -108,7 +108,7 @@ void rotation_and_open_top() {
     b.position.y() = 0.12;
     b.angular_velocity = std::acos(-1.0)/0.1;
     BulletRigidWorld spinning(c, {RigidBody2D{}, b});
-    RigidContactStats contacts;
+    RigidContactStats<2> contacts;
     spinning.step(0.1, contacts);
     check(contacts.substeps > 1, "rotation selects explicit substeps");
     check(!contacts.events.empty(), "rotating corner reaches floor");
@@ -147,7 +147,7 @@ void configuration_and_limits() {
     auto b = body(BodyShape::Circle);
     b.linear_velocity = {0, -2};
     BulletRigidWorld limited(c, {RigidBody2D{}, b});
-    RigidContactStats contacts;
+    RigidContactStats<2> contacts;
     rejected = false;
     try { limited.step(0.4, contacts); } catch (const std::exception &) { rejected = true; }
     check(rejected && !contacts.step_completed, "solid substep cap is explicit failure");

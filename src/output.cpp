@@ -28,7 +28,7 @@ Json body_states_json(const Simulation &sim) {
 /** Contact events use absolute physical time in recordings; the solver uses a
  * local step offset. Reactions on the static tank are explicit and opposite.
  */
-Json contact_event_json(const RigidContactEvent &e, const Vec2 &tank_origin) {
+Json contact_event_json(const RigidContactEvent<2> &e, const Vec2 &tank_origin) {
     return {{"body_index", e.body}, {"wall_segment", e.wall}, {"time", e.time},
         {"point", {e.point.x(), e.point.y()}}, {"normal", {e.normal.x(), e.normal.y()}},
         {"body_origin", {e.origin.x(), e.origin.y()}},
@@ -39,7 +39,7 @@ Json contact_event_json(const RigidContactEvent &e, const Vec2 &tank_origin) {
         {"kinetic_change", e.kinetic_change}};
 }
 
-RigidContactEvent read_contact_event(const Json &j) {
+RigidContactEvent<2> read_contact_event(const Json &j) {
     auto vector = [&](const char *key) {
         return Vec2(j.at(key).at(0).get<double>(), j.at(key).at(1).get<double>());
     };
@@ -104,7 +104,7 @@ Json impulse_json(const Impulse2D &impulse) {
             {"angular_impulse", impulse.angular}, {"applied_pairs", impulse.applied_pairs}};
 }
 
-Json stage_reactions_json(const PressureReactions &stage, const Simulation &sim, bool enabled) {
+Json stage_reactions_json(const PressureReactions<2> &stage, const Simulation &sim, bool enabled) {
     Json bodies = Json::array();
     for (std::size_t id = 0; id < stage.bodies.size(); ++id) {
         const auto &reaction = stage.bodies[id];

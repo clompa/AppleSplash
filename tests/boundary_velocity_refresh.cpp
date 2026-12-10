@@ -63,7 +63,7 @@ void compare_refresh(BodyShape shape) {
         std::vector<double> coefficients(particles.position.size());
         for (std::size_t i = 0; i < coefficients.size(); ++i)
             coefficients[i] = (static_cast<int>(i % 7)-3)*1e-5;
-        PressureReactions cached_reactions, rebuilt_reactions;
+        PressureReactions<2> cached_reactions, rebuilt_reactions;
         cached_reactions.reset(simulation.rigid_bodies());
         rebuilt_reactions.reset(simulation.rigid_bodies());
         cached.apply_pressure(refreshed, coefficients, &cached_reactions);
