@@ -127,6 +127,8 @@ if(BUILD_TESTING)
       "${CMAKE_SOURCE_DIR}/tests/experiment_workflow.py" "$<TARGET_FILE:dam_break>")
     add_test(NAME managed_experiment COMMAND "${Python3_EXECUTABLE}"
       "${CMAKE_SOURCE_DIR}/tests/managed_experiment.py" "$<TARGET_FILE:dam_break>")
+    add_test(NAME runtime_assets COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_SOURCE_DIR}/tests/runtime_assets.py" "$<TARGET_FILE:dam_break>")
   endif()
 endif()
 if(APPLE_BUILD_VIEWER)

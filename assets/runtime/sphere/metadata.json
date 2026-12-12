@@ -1,0 +1,399 @@
+{
+  "schema_version": 1,
+  "stage": "boundary_samples",
+  "status": "completed",
+  "preparation_id": "5fb4fe5e85aa4695ab8dd8dd68de2a0f7163a595614cc6be7c1355cc01cd560b",
+  "identity": {
+    "stage": "mesh_samples_v1",
+    "source_sha256": "9c7c0078b31fd3e565b41764ed678f676a3fe8fc887e27ff1a2da1a43a74954c",
+    "settings": {
+      "request_version": 1,
+      "source_unit_m": 0.001,
+      "source_to_y_up_rotation": [
+        [
+          1.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          1.0
+        ],
+        [
+          0.0,
+          -1.0,
+          0.0
+        ]
+      ],
+      "target_spacing_m": 0.005,
+      "inward_offset_m": 0.002,
+      "seed": 0,
+      "offset": {
+        "grid_resolution": 64,
+        "error_tolerance_m": 0.001,
+        "probe_count": 4096
+      },
+      "sampling": {
+        "coverage_tolerance_m": 0.00625,
+        "probe_count": 4096
+      }
+    },
+    "dependencies": {
+      "numpy": "2.5.4",
+      "trimesh": "5.2.4",
+      "libigl": "2.6.3",
+      "scipy": "1.18.1"
+    },
+    "generator_sha256": {
+      "__init__.py": "37e080ecdb792453bafa96fc47300dbb6a997256fcef9123e0f6fd2cb0f4b19c",
+      "__main__.py": "779763d38961a42a7937aaa56bf5dbea9cccb1024a27b02805eeb6fe90bda4f9",
+      "asset_io.py": "ee7c5333b08f3d35614c597620539988911d5864275eb9a76d6724b57acc0da3",
+      "blue_noise_worker.py": "29ce0e4f1b967794b04dbf3c6647b6c7edb0570c667bdb126bc2b61851e6f9f9",
+      "config.py": "36b019b646cdbf8dbdb733c0f56a7594905cf0736c499f9dc2ac5208cee8b8eb",
+      "fixtures.py": "de1f81d8042b5048684ae9eb768e50a8329b85cbad10c2691737df304096b15a",
+      "mass_properties.py": "be545ed11e0fe6cbec38c9ced4052879441bf4f9b8089cdf2babff34d1ccaf4c",
+      "mesh_io.py": "2b52316629bf4eb6cad8536760a95a9a502a807d1426c094c759badeb983db4a",
+      "offset.py": "56c25f9d828d74dc382c338e005a3afec153eb39fa234b11aeacaafdebacdde9",
+      "preview.py": "f83b1327a0040cb3a3b98cdca040f916e1a31fdd8d094dfb09062e99cbd74c41",
+      "sampling.py": "1fa67903a2976f00bd5ec44e9164b75a906c62f24c1296811cf7cca10d500457",
+      "validation.py": "2d702405b2389917ad8b9db58c899bb6d68c03ab26d492701effa0a1eb216129"
+    },
+    "sampling_runtime": {
+      "platform": "linux",
+      "machine": "x86_64",
+      "libc": [
+        "glibc",
+        "2.39"
+      ],
+      "python": "3.13.5 (main, Jun 12 2025, 12:40:22) [Clang 20.1.4 ]"
+    }
+  },
+  "sampling": {
+    "stage": "boundary_samples",
+    "status": "completed",
+    "sampling_checks_passed": true,
+    "sample_count": 735,
+    "method": "libigl.blue_noise; no relaxation",
+    "frame": "physical_body_com",
+    "coordinate_units": "m",
+    "up_axis": "y",
+    "seed": 0,
+    "target_spacing_m": 0.005,
+    "inward_offset_m": 0.002,
+    "sampling_settings": {
+      "coverage_tolerance_m": 0.00625,
+      "probe_count": 4096
+    },
+    "measurements": {
+      "nearest_neighbor": {
+        "count": 735,
+        "min_m": 0.0050002773722958496,
+        "mean_m": 0.0053201748670790115,
+        "p95_m": 0.005905833499740895,
+        "max_m": 0.0068963458223688205
+      },
+      "inset_surface_distance": {
+        "count": 735,
+        "min_m": 0.0,
+        "mean_m": 2.6272803910577275e-18,
+        "p95_m": 7.806255641895632e-18,
+        "max_m": 1.4012657719410507e-17
+      },
+      "physical_offset_error": {
+        "count": 735,
+        "min_m": 0.0,
+        "mean_m": 1.0164660881582122e-05,
+        "p95_m": 5.056683246128472e-05,
+        "max_m": 0.000134583182699747
+      },
+      "not_strictly_inside_count": 0,
+      "coverage": {
+        "count": 55500,
+        "min_m": 4.285519275736935e-06,
+        "mean_m": 0.0024466962324852836,
+        "p95_m": 0.00404986773625617,
+        "max_m": 0.0054070230500093824
+      },
+      "probe_seed": 506952121,
+      "probe_populations": {
+        "vertices": 17136,
+        "triangle_centroids": 34268,
+        "random_surface": 4096
+      },
+      "issues": [],
+      "numerical_tolerance_m": 5e-11
+    },
+    "issues": [],
+    "reproducibility": "Seeded Linux libigl 2.6.3 worker; same recorded runtime required",
+    "dynamic_body_ready": false
+  },
+  "source_path_at_creation": "/home/clompa/spaces/AppleSplash/AppleSplash_3d/assets/sources/fixtures/sphere/sphere.obj",
+  "inset_preparation_id": "de9002870a97e1bc02746a03180a5f9a280de1dbc110719d767f33bddd554973",
+  "inspection": {
+    "status": "inspected",
+    "coordinate_units": "m",
+    "up_axis": "y",
+    "frame": "body_com",
+    "vertices": 162,
+    "triangles": 320,
+    "dimensions_m": [
+      0.1,
+      0.1,
+      0.1
+    ],
+    "bounds_m": {
+      "min": [
+        -0.05,
+        -0.05,
+        -0.05
+      ],
+      "max": [
+        0.05,
+        0.05,
+        0.05
+      ]
+    },
+    "basic_solid_checks_passed": true,
+    "solid_checks_passed": true,
+    "checks": {
+      "boundary_edges": 0,
+      "nonmanifold_edges": 0,
+      "inconsistent_winding_edges": 0,
+      "degenerate_triangles": 0,
+      "duplicate_triangles": 0,
+      "unused_vertices": 0,
+      "edge_connected_components": 1,
+      "self_intersections_checked": true,
+      "vertex_manifoldness_checked": true,
+      "basic_topology_checks_passed": true,
+      "nonmanifold_vertices": 0,
+      "nonmanifold_vertex_ids": [],
+      "self_intersection_backend": "libigl.predicates.find_self_intersections",
+      "self_intersecting_face_pairs": [],
+      "self_intersection_pair_count": 0,
+      "intersection_coordinate_scale_m": 0.1
+    },
+    "issues": [],
+    "signed_volume_diagnostic_m3": 0.0005058805849973562,
+    "physical_volume_m3": 0.0005058805849973562,
+    "mass_properties": {
+      "model": "uniform_density_solid",
+      "source_geometry": "physical_mesh",
+      "method": "trimesh.mass_properties / polyhedral volume integrals",
+      "frame": "body_com",
+      "inertia_about": "physical_center_of_mass",
+      "reference_density_kg_m3": 1.0,
+      "volume_m3": 0.0005058805849973562,
+      "mass_reference_kg": 0.0005058805849973562,
+      "center_of_mass_m": [
+        -6.071532165918825e-18,
+        -5.421010862427522e-19,
+        -4.336808689942018e-19
+      ],
+      "inertia_reference_kg_m2": [
+        [
+          4.944279586961946e-07,
+          -4.1359030627651384e-24,
+          1.0339757656912846e-24
+        ],
+        [
+          -4.1359030627651384e-24,
+          4.944279586961947e-07,
+          1.137373342260413e-24
+        ],
+        [
+          1.0339757656912846e-24,
+          1.137373342260413e-24,
+          4.944279586961947e-07
+        ]
+      ]
+    },
+    "source_com_in_scaled_y_up_m": [
+      0.12000000000000001,
+      0.02,
+      0.035
+    ],
+    "source_to_inspection_transform": [
+      [
+        0.001,
+        0.0,
+        0.0,
+        -0.12000000000000001
+      ],
+      [
+        0.0,
+        0.0,
+        0.001,
+        -0.02
+      ],
+      [
+        0.0,
+        -0.001,
+        0.0,
+        -0.035
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    ],
+    "inspection_to_source_transform": [
+      [
+        1000.0,
+        0.0,
+        0.0,
+        120.00000000000001
+      ],
+      [
+        -0.0,
+        -0.0,
+        -1000.0,
+        -35.0
+      ],
+      [
+        0.0,
+        1000.0,
+        0.0,
+        20.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    ],
+    "sampling_status": "not_generated"
+  },
+  "inset": {
+    "stage": "inset_only",
+    "inset_checks_passed": true,
+    "status": "completed",
+    "coordinate_units": "m",
+    "frame": "physical_body_com",
+    "up_axis": "y",
+    "inward_offset_m": 0.002,
+    "offset_settings": {
+      "grid_resolution": 64,
+      "error_tolerance_m": 0.001,
+      "probe_count": 4096
+    },
+    "method": "libigl.offset_surface / marching cubes",
+    "sign_method": "pseudonormal; negative inside",
+    "issues": [],
+    "warnings": [],
+    "sampling_status": "not_generated",
+    "grid": {
+      "shape": [
+        64,
+        64,
+        64
+      ],
+      "point_count": 262144,
+      "spacing_m": [
+        0.0015737704918032788,
+        0.0015737704918032788,
+        0.0015737704918032788
+      ]
+    },
+    "cleanup": {
+      "merged_vertices": 0,
+      "removed_degenerate_triangles": 0,
+      "removed_unused_vertices": 0,
+      "merge_tolerance_m": 9.55648316501944e-12,
+      "max_merge_displacement_m": 0.0,
+      "double_area_threshold_m2": 1.2978257826048882e-16
+    },
+    "checks": {
+      "boundary_edges": 0,
+      "nonmanifold_edges": 0,
+      "inconsistent_winding_edges": 0,
+      "degenerate_triangles": 0,
+      "duplicate_triangles": 0,
+      "unused_vertices": 0,
+      "edge_connected_components": 1,
+      "self_intersections_checked": true,
+      "vertex_manifoldness_checked": true,
+      "basic_topology_checks_passed": true,
+      "nonmanifold_vertices": 0,
+      "nonmanifold_vertex_ids": [],
+      "self_intersection_backend": "libigl.predicates.find_self_intersections",
+      "self_intersecting_face_pairs": [],
+      "self_intersection_pair_count": 0,
+      "intersection_coordinate_scale_m": 0.09556483165019439
+    },
+    "vertices": 17136,
+    "triangles": 34268,
+    "bounds_m": {
+      "min": [
+        -0.04778241582509549,
+        -0.047782415825097194,
+        -0.04778241582509117
+      ],
+      "max": [
+        0.04778241582509549,
+        0.04778241582509719,
+        0.04778241582509117
+      ]
+    },
+    "topology": {
+      "physical_euler": 2,
+      "inset_euler": 2,
+      "changed": false,
+      "allow_topology_change": false
+    },
+    "enclosed_inset_volume_m3": 0.0004463917501069292,
+    "accuracy": {
+      "vertices": {
+        "count": 17136,
+        "signed_distance_min_m": -0.0020612084320189785,
+        "signed_distance_max_m": -0.001999999999999986,
+        "not_strictly_inside_count": 0,
+        "absolute_error_min_m": 0.0,
+        "absolute_error_mean_m": 2.2573016719405613e-06,
+        "absolute_error_p95_m": 1.9069470085501046e-05,
+        "absolute_error_max_m": 6.120843201897841e-05
+      },
+      "triangle_centroids": {
+        "count": 34268,
+        "signed_distance_min_m": -0.0021795706230104527,
+        "signed_distance_max_m": -0.0019999999999999836,
+        "not_strictly_inside_count": 0,
+        "absolute_error_min_m": 0.0,
+        "absolute_error_mean_m": 1.1724035242038557e-05,
+        "absolute_error_p95_m": 5.496635769691707e-05,
+        "absolute_error_max_m": 0.00017957062301045268
+      },
+      "random_surface_probes": {
+        "count": 4096,
+        "signed_distance_min_m": -0.002182949892328322,
+        "signed_distance_max_m": -0.0019999999999999836,
+        "not_strictly_inside_count": 0,
+        "absolute_error_min_m": 0.0,
+        "absolute_error_mean_m": 1.1437761960484006e-05,
+        "absolute_error_p95_m": 5.515909957403895e-05,
+        "absolute_error_max_m": 0.00018294989232832187
+      },
+      "all_queries": {
+        "count": 55500,
+        "signed_distance_min_m": -0.002182949892328322,
+        "signed_distance_max_m": -0.0019999999999999836,
+        "not_strictly_inside_count": 0,
+        "absolute_error_min_m": 0.0,
+        "absolute_error_mean_m": 8.779989803868345e-06,
+        "absolute_error_p95_m": 5.0988669943041154e-05,
+        "absolute_error_max_m": 0.00018294989232832187
+      },
+      "probe_seed": 0
+    }
+  },
+  "file_sha256": {
+    "samples.npz": "337e315715dd93b5bfa72b9e6dd1bdd5935fab20cda80b05f6a1d00ca948ec24",
+    "samples.csv": "b8c961ac25bd8cd8250895b5d2c11460cce43f00cb514cd830d1c3196017ad9b",
+    "physical_mesh.obj": "c450dc99ccf9c7646e96fd0adaefc784bf3d29e30e066acc866c97729e7f14c6",
+    "inset_mesh.obj": "428c694babcc3bcc4dbf2bec87629ba3738b5787f6b4ec53c0e54c7c6c551412"
+  }
+}

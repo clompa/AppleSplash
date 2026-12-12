@@ -1,0 +1,403 @@
+{
+  "schema_version": 1,
+  "stage": "boundary_samples",
+  "status": "completed",
+  "preparation_id": "8669146f0baff2e09dad0aead81e8de4e3133990e0dc7129eb82786a1e53c423",
+  "identity": {
+    "stage": "mesh_samples_v1",
+    "source_sha256": "fdd8cd0ae286764120993633499f672addfb10f5b2761bd35b39b3213c25fa18",
+    "settings": {
+      "request_version": 1,
+      "source_unit_m": 1.0,
+      "source_to_y_up_rotation": [
+        [
+          1.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          1.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "target_spacing_m": 0.005,
+      "inward_offset_m": 0.002,
+      "seed": 0,
+      "offset": {
+        "grid_resolution": 96,
+        "error_tolerance_m": 0.0005,
+        "probe_count": 8192,
+        "allow_topology_change": true
+      },
+      "sampling": {
+        "coverage_tolerance_m": 0.00625,
+        "probe_count": 8192
+      }
+    },
+    "dependencies": {
+      "numpy": "2.5.4",
+      "trimesh": "5.2.4",
+      "libigl": "2.6.3",
+      "scipy": "1.18.1"
+    },
+    "generator_sha256": {
+      "__init__.py": "37e080ecdb792453bafa96fc47300dbb6a997256fcef9123e0f6fd2cb0f4b19c",
+      "__main__.py": "779763d38961a42a7937aaa56bf5dbea9cccb1024a27b02805eeb6fe90bda4f9",
+      "asset_io.py": "e2c3616645861207f23a6dd3a1c48566b82b7df9e4b4ceac5121125e1d1f2835",
+      "blue_noise_worker.py": "29ce0e4f1b967794b04dbf3c6647b6c7edb0570c667bdb126bc2b61851e6f9f9",
+      "config.py": "36b019b646cdbf8dbdb733c0f56a7594905cf0736c499f9dc2ac5208cee8b8eb",
+      "fixtures.py": "de1f81d8042b5048684ae9eb768e50a8329b85cbad10c2691737df304096b15a",
+      "mass_properties.py": "be545ed11e0fe6cbec38c9ced4052879441bf4f9b8089cdf2babff34d1ccaf4c",
+      "mesh_io.py": "2b52316629bf4eb6cad8536760a95a9a502a807d1426c094c759badeb983db4a",
+      "offset.py": "56c25f9d828d74dc382c338e005a3afec153eb39fa234b11aeacaafdebacdde9",
+      "preview.py": "f83b1327a0040cb3a3b98cdca040f916e1a31fdd8d094dfb09062e99cbd74c41",
+      "sampling.py": "1fa67903a2976f00bd5ec44e9164b75a906c62f24c1296811cf7cca10d500457",
+      "validation.py": "2d702405b2389917ad8b9db58c899bb6d68c03ab26d492701effa0a1eb216129"
+    },
+    "sampling_runtime": {
+      "platform": "linux",
+      "machine": "x86_64",
+      "libc": [
+        "glibc",
+        "2.39"
+      ],
+      "python": "3.13.5 (main, Jun 12 2025, 12:40:22) [Clang 20.1.4 ]"
+    }
+  },
+  "sampling": {
+    "stage": "boundary_samples",
+    "status": "completed",
+    "sampling_checks_passed": true,
+    "sample_count": 679,
+    "method": "libigl.blue_noise; no relaxation",
+    "frame": "physical_body_com",
+    "coordinate_units": "m",
+    "up_axis": "y",
+    "seed": 0,
+    "target_spacing_m": 0.005,
+    "inward_offset_m": 0.002,
+    "sampling_settings": {
+      "coverage_tolerance_m": 0.00625,
+      "probe_count": 8192
+    },
+    "measurements": {
+      "nearest_neighbor": {
+        "count": 679,
+        "min_m": 0.005000045180539414,
+        "mean_m": 0.005323974534498534,
+        "p95_m": 0.005952884621176901,
+        "max_m": 0.0075572630819751305
+      },
+      "inset_surface_distance": {
+        "count": 679,
+        "min_m": 0.0,
+        "mean_m": 2.8069906696700953e-18,
+        "p95_m": 7.806255641895632e-18,
+        "max_m": 1.4046172853913364e-17
+      },
+      "physical_offset_error": {
+        "count": 679,
+        "min_m": 0.0,
+        "mean_m": 6.8252548100703155e-06,
+        "p95_m": 2.552922077645767e-05,
+        "max_m": 0.00010508076432116627
+      },
+      "not_strictly_inside_count": 0,
+      "coverage": {
+        "count": 121684,
+        "min_m": 1.5801661995790013e-05,
+        "mean_m": 0.002420518692583863,
+        "p95_m": 0.003999135915391378,
+        "max_m": 0.0054400828448105745
+      },
+      "probe_seed": 506952121,
+      "probe_populations": {
+        "vertices": 37832,
+        "triangle_centroids": 75660,
+        "random_surface": 8192
+      },
+      "issues": [],
+      "numerical_tolerance_m": 5e-11
+    },
+    "issues": [],
+    "reproducibility": "Seeded Linux libigl 2.6.3 worker; same recorded runtime required",
+    "dynamic_body_ready": false
+  },
+  "source_path_at_creation": "/home/clompa/spaces/AppleSplash/AppleSplash_3d/assets/sources/food_apple_01/derived/apple.obj",
+  "inset_preparation_id": "7e76444dfa29a9828d604b6112904672e596ea9cd4042fd83d0bdc829f966d81",
+  "inspection": {
+    "status": "inspected",
+    "coordinate_units": "m",
+    "up_axis": "y",
+    "frame": "body_com",
+    "vertices": 3504,
+    "triangles": 7012,
+    "dimensions_m": [
+      0.09756118059158325,
+      0.08538994403897959,
+      0.09590170904994011
+    ],
+    "bounds_m": {
+      "min": [
+        -0.04929923165811264,
+        -0.039610495062058194,
+        -0.04706617619150733
+      ],
+      "max": [
+        0.04826194893347061,
+        0.0457794489769214,
+        0.04883553285843278
+      ]
+    },
+    "basic_solid_checks_passed": true,
+    "solid_checks_passed": true,
+    "checks": {
+      "boundary_edges": 0,
+      "nonmanifold_edges": 0,
+      "inconsistent_winding_edges": 0,
+      "degenerate_triangles": 0,
+      "duplicate_triangles": 0,
+      "unused_vertices": 0,
+      "edge_connected_components": 1,
+      "self_intersections_checked": true,
+      "vertex_manifoldness_checked": true,
+      "basic_topology_checks_passed": true,
+      "nonmanifold_vertices": 0,
+      "nonmanifold_vertex_ids": [],
+      "self_intersection_backend": "libigl.predicates.find_self_intersections",
+      "self_intersecting_face_pairs": [],
+      "self_intersection_pair_count": 0,
+      "intersection_coordinate_scale_m": 0.09756118059158325
+    },
+    "issues": [],
+    "signed_volume_diagnostic_m3": 0.00041993970350966765,
+    "physical_volume_m3": 0.00041993970350966765,
+    "mass_properties": {
+      "model": "uniform_density_solid",
+      "source_geometry": "physical_mesh",
+      "method": "trimesh.mass_properties / polyhedral volume integrals",
+      "frame": "body_com",
+      "inertia_about": "physical_center_of_mass",
+      "reference_density_kg_m3": 1.0,
+      "volume_m3": 0.00041993970350966765,
+      "mass_reference_kg": 0.00041993970350966765,
+      "center_of_mass_m": [
+        -2.8189256484623115e-18,
+        2.168404344971009e-18,
+        0.0
+      ],
+      "inertia_reference_kg_m2": [
+        [
+          3.474327128941299e-07,
+          -8.274148287010033e-10,
+          -4.202950190955449e-09
+        ],
+        [
+          -8.274148287010033e-10,
+          4.048040644947811e-07,
+          2.3410206259079106e-09
+        ],
+        [
+          -4.202950190955449e-09,
+          2.3410206259079106e-09,
+          3.563432417642769e-07
+        ]
+      ]
+    },
+    "source_com_in_scaled_y_up_m": [
+      0.0009178732730265773,
+      0.039587872991157215,
+      0.0012491735374317112
+    ],
+    "source_to_inspection_transform": [
+      [
+        1.0,
+        0.0,
+        0.0,
+        -0.0009178732730265773
+      ],
+      [
+        0.0,
+        1.0,
+        0.0,
+        -0.039587872991157215
+      ],
+      [
+        0.0,
+        0.0,
+        1.0,
+        -0.0012491735374317112
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    ],
+    "inspection_to_source_transform": [
+      [
+        1.0,
+        0.0,
+        0.0,
+        0.0009178732730265773
+      ],
+      [
+        0.0,
+        1.0,
+        0.0,
+        0.039587872991157215
+      ],
+      [
+        0.0,
+        0.0,
+        1.0,
+        0.0012491735374317112
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    ],
+    "sampling_status": "not_generated"
+  },
+  "inset": {
+    "stage": "inset_only",
+    "inset_checks_passed": true,
+    "status": "completed",
+    "coordinate_units": "m",
+    "frame": "physical_body_com",
+    "up_axis": "y",
+    "inward_offset_m": 0.002,
+    "offset_settings": {
+      "grid_resolution": 96,
+      "error_tolerance_m": 0.0005,
+      "probe_count": 8192,
+      "allow_topology_change": true
+    },
+    "method": "libigl.offset_surface / marching cubes",
+    "sign_method": "pseudonormal; negative inside",
+    "issues": [],
+    "warnings": [
+      "Inset changes surface topology (Euler characteristic differs); explicitly allowed, thin features may be lost"
+    ],
+    "sampling_status": "not_generated",
+    "grid": {
+      "shape": [
+        96,
+        84,
+        95
+      ],
+      "point_count": 766080,
+      "spacing_m": [
+        0.0010060341999094972,
+        0.0010060341999094972,
+        0.0010060341999094972
+      ]
+    },
+    "cleanup": {
+      "merged_vertices": 0,
+      "removed_degenerate_triangles": 0,
+      "removed_unused_vertices": 0,
+      "merge_tolerance_m": 9.354277456480976e-12,
+      "max_merge_displacement_m": 0.0,
+      "double_area_threshold_m2": 1.2434854103962064e-16
+    },
+    "checks": {
+      "boundary_edges": 0,
+      "nonmanifold_edges": 0,
+      "inconsistent_winding_edges": 0,
+      "degenerate_triangles": 0,
+      "duplicate_triangles": 0,
+      "unused_vertices": 0,
+      "edge_connected_components": 1,
+      "self_intersections_checked": true,
+      "vertex_manifoldness_checked": true,
+      "basic_topology_checks_passed": true,
+      "nonmanifold_vertices": 0,
+      "nonmanifold_vertex_ids": [],
+      "self_intersection_backend": "libigl.predicates.find_self_intersections",
+      "self_intersecting_face_pairs": [],
+      "self_intersection_pair_count": 0,
+      "intersection_coordinate_scale_m": 0.09354277456480975
+    },
+    "vertices": 37832,
+    "triangles": 75660,
+    "bounds_m": {
+      "min": [
+        -0.047293739272927814,
+        -0.03758658767437338,
+        -0.045058953096733224
+      ],
+      "max": [
+        0.046249035291881936,
+        0.04105342406213428,
+        0.04682899184758143
+      ]
+    },
+    "topology": {
+      "physical_euler": -2,
+      "inset_euler": 2,
+      "changed": true,
+      "allow_topology_change": true
+    },
+    "enclosed_inset_volume_m3": 0.000365821099874719,
+    "accuracy": {
+      "vertices": {
+        "count": 37832,
+        "signed_distance_min_m": -0.002212635225867878,
+        "signed_distance_max_m": -0.001941711543510174,
+        "not_strictly_inside_count": 0,
+        "absolute_error_min_m": 0.0,
+        "absolute_error_mean_m": 1.6157057943064007e-06,
+        "absolute_error_p95_m": 8.693530467106056e-06,
+        "absolute_error_max_m": 0.00021263522586787787
+      },
+      "triangle_centroids": {
+        "count": 75660,
+        "signed_distance_min_m": -0.002308259245504521,
+        "signed_distance_max_m": -0.0018277661546776632,
+        "not_strictly_inside_count": 0,
+        "absolute_error_min_m": 0.0,
+        "absolute_error_mean_m": 7.544514099388979e-06,
+        "absolute_error_p95_m": 2.6532480489223817e-05,
+        "absolute_error_max_m": 0.00030825924550452076
+      },
+      "random_surface_probes": {
+        "count": 8192,
+        "signed_distance_min_m": -0.002228299793860383,
+        "signed_distance_max_m": -0.001888776638116489,
+        "not_strictly_inside_count": 0,
+        "absolute_error_min_m": 0.0,
+        "absolute_error_mean_m": 6.901683400488081e-06,
+        "absolute_error_p95_m": 2.436587614004328e-05,
+        "absolute_error_max_m": 0.00022829979386038276
+      },
+      "all_queries": {
+        "count": 121684,
+        "signed_distance_min_m": -0.002308259245504521,
+        "signed_distance_max_m": -0.0018277661546776632,
+        "not_strictly_inside_count": 0,
+        "absolute_error_min_m": 0.0,
+        "absolute_error_mean_m": 5.657949350668685e-06,
+        "absolute_error_p95_m": 2.2754330316238574e-05,
+        "absolute_error_max_m": 0.00030825924550452076
+      },
+      "probe_seed": 0
+    }
+  },
+  "file_sha256": {
+    "samples.npz": "c15e5047ce39115783cfd4f1cff73aa05e0242f7be2e73af4ea9b34e0127e1af",
+    "samples.csv": "1302b9d232840ae59381c416a716065e54ab82fca7d76308a7166260e19570e6",
+    "physical_mesh.obj": "74bc945ef25497b903e34d10ec82e3c72933a8aebe535ba954bbdfbca8141e95",
+    "inset_mesh.obj": "e4fe7f4ff58854f5a8c62d7091c9f1e9d305807b4cbba7e5b088ade2b780a211"
+  }
+}

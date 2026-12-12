@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def named_configs():
     """Find runnable configs; reference cases own shared names such as dam_break."""
     configs = {}
-    for folder in ("reference_cases", "clompa_experiments"):
+    for folder in ("reference_cases", "clompa_experiments", "3d"):
         base = ROOT / "experiments" / folder
         for path in sorted(base.rglob("*.json")):
             # Legacy inputs contain retired settings and remain an archive only.
@@ -89,7 +89,7 @@ def launch(args):
     config = config.resolve()
     if not config.is_file():
         raise RuntimeError(f"Config does not exist: {config}")
-    json.loads(config.read_text())  # Reject malformed JSON before acquiring a run folder.
+    definition = json.loads(config.read_text())  # Reject malformed JSON before acquiring a run folder.
     run = (args.output_root / args.experiment_id).resolve()
     run.parent.mkdir(parents=True, exist_ok=True)
     run.mkdir()  # Atomic ownership; existing experiments are never overwritten.
@@ -100,6 +100,15 @@ def launch(args):
         # Finish preparation before detaching. Snapshot source and the executable
         # before the simulation, so later edits/rebuilds cannot change this run.
         shutil.copy2(config, run / "input.json")
+        # A copied experiment has a new base directory. Resolve imported asset
+        # paths against the ORIGINAL config before handing it to the simulator.
+        # Recorder later freezes the verified assets inside records/ for replay.
+        mesh_objects = [obj for obj in definition.get("scene", {}).get("objects", [])
+                        if obj.get("shape") == "mesh" and "asset" in obj]
+        if mesh_objects:
+            for obj in mesh_objects:
+                obj["asset"] = str((config.parent / obj["asset"]).resolve())
+            (run / "input.json").write_text(json.dumps(definition, indent=2) + "\n")
         with (run / "preparation.log").open("w") as log:
             if not args.no_build:
                 env = dict(os.environ, BUILD_DIR=str(args.build_dir.resolve()))

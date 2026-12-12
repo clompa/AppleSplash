@@ -1,0 +1,80 @@
+{
+  "dimension": 3,
+  "scene": {
+    "tank": {
+      "min": [
+        0,
+        0,
+        0
+      ],
+      "max": [
+        1.6,
+        3,
+        1.6
+      ]
+    },
+    "fluid_block": {
+      "min": [
+        0,
+        0,
+        0
+      ],
+      "max": [
+        1.6,
+        2,
+        1.6
+      ]
+    },
+    "initial_velocity": [
+      0,
+      0,
+      0
+    ],
+    "objects": []
+  },
+  "fluid": {
+    "rest_density": 1000,
+    "gravity": [
+      0,
+      -9.81,
+      0
+    ],
+    "xsph_epsilon": 0.05
+  },
+  "sampling": {
+    "particle_spacing": 0.04,
+    "expected_particle_count": 80000
+  },
+  "kernel": {
+    "type": "cubic_spline_3d",
+    "support_radius": 0.08
+  },
+  "boundaries": {
+    "sample_spacing": 0.04,
+    "inward_offset_ratio": 0.6
+  },
+  "solver": {
+    "type": "dfsph",
+    "density_tolerance": 0.0001,
+    "divergence_tolerance": 0.001,
+    "relaxation": 0.5,
+    "min_density_iterations": 2,
+    "min_divergence_iterations": 1,
+    "max_iterations": 2000,
+    "warm_start": true,
+    "divergence_correction": true,
+    "bulk_support_threshold": 0.95
+  },
+  "time": {
+    "duration": 5,
+    "initial_dt": 0.001,
+    "min_dt": 1e-06,
+    "max_dt": 0.004,
+    "cfl": 0.4,
+    "adaptive": true
+  },
+  "output": {
+    "frame_interval": 0.1,
+    "write_frames": true
+  }
+}

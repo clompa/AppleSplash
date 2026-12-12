@@ -1,0 +1,98 @@
+{
+  "dimension": 3,
+  "scene": {
+    "tank": {
+      "min": [
+        0,
+        0,
+        0
+      ],
+      "max": [
+        0.24,
+        0.24,
+        0.24
+      ]
+    },
+    "fluid_block": {
+      "min": [
+        0,
+        0,
+        0
+      ],
+      "max": [
+        0.24,
+        0.12,
+        0.24
+      ]
+    },
+    "initial_velocity": [
+      0,
+      0,
+      0
+    ],
+    "objects": [
+      {
+        "id": "sphere",
+        "shape": "mesh",
+        "asset": "../../assets/runtime/sphere/metadata.json",
+        "motion": "static",
+        "position": [
+          0.12,
+          0.13,
+          0.12
+        ],
+        "orientation": [
+          1,
+          0,
+          0,
+          0
+        ],
+        "density": 900
+      }
+    ]
+  },
+  "fluid": {
+    "rest_density": 1000,
+    "gravity": [
+      0,
+      -9.81,
+      0
+    ],
+    "xsph_epsilon": 0
+  },
+  "sampling": {
+    "particle_spacing": 0.01
+  },
+  "kernel": {
+    "type": "cubic_spline_3d",
+    "support_radius": 0.02
+  },
+  "boundaries": {
+    "sample_spacing": 0.01,
+    "inward_offset_ratio": 0.6
+  },
+  "solver": {
+    "type": "dfsph",
+    "density_tolerance": 1e-05,
+    "divergence_tolerance": 0.001,
+    "relaxation": 0.5,
+    "min_density_iterations": 2,
+    "min_divergence_iterations": 1,
+    "max_iterations": 1000,
+    "warm_start": true,
+    "divergence_correction": true,
+    "bulk_support_threshold": 0.95
+  },
+  "time": {
+    "duration": 3,
+    "initial_dt": 0.0005,
+    "min_dt": 1e-06,
+    "max_dt": 0.001,
+    "cfl": 0.4,
+    "adaptive": true
+  },
+  "output": {
+    "frame_interval": 0.01,
+    "write_frames": true
+  }
+}

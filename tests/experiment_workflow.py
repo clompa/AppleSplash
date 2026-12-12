@@ -198,6 +198,26 @@ def main():
         assert result.returncode == 0, result.stdout + result.stderr
         assert (rerun / "frames/frame_000000.csv").read_bytes() == (circle_run / "frames/frame_000000.csv").read_bytes()
 
+        # Exercise the executable's dimension dispatch through the real launcher,
+        # not only a direct Simulation<3> unit test. Keep the fixture short.
+        three_d = work / "water3d.json"
+        three_d.write_text(json.dumps({
+            "dimension": 3,
+            "scene": {"tank": {"min": [0, 0, 0], "max": [0.2, 0.3, 0.2]},
+                      "fluid_block": {"min": [0, 0, 0], "max": [0.2, 0.1, 0.2]}},
+            "sampling": {"particle_spacing": 0.025},
+            "boundaries": {"sample_spacing": 0.025},
+            "time": {"duration": 0.002, "initial_dt": 0.001, "max_dt": 0.001},
+            "output": {"write_frames": True, "frame_interval": 0.001},
+        }))
+        three_d_run = work / "water3d"
+        result = launch(three_d, three_d_run)
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert json.loads((three_d_run / "summary.json").read_text())["status"] == "completed"
+        assert json.loads((three_d_run / "config.json").read_text())["dimension"] == 3
+        header = (three_d_run / "frames/frame_000000.csv").read_text().splitlines()[0]
+        assert header.startswith("id,x,y,z,vx,vy,vz,")
+
         # Nonzero energy and changing timesteps: compare every aggregate to the CSV.
         energy_config = json.loads(config.read_text())
         energy_config["scene"] = {"fluid_block": {"min": [0.3, 0.3], "max": [0.4, 0.4]},

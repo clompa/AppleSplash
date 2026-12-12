@@ -67,6 +67,135 @@ Recorded outputs, executables and personal reference documents are ignored by Gi
 A fresh clone reproduces results from the committed configs and analysis scripts;
 it does not include local recordings or the preserved legacy executable.
 
+## Three-second 3D water-only dam break
+
+The initial qualitative test is `experiments/3d/dam_break_3d.json`: 2,250 particles,
+2 cm spacing, three simulated seconds, and an open tank with five Akinci faces.
+It uses full kernel support 4 cm, boundary spacing 2 cm, inward offset 0.6 fluid
+spacings, Jacobi relaxation 0.5, and both pressure stages. XSPH stays disabled.
+These are a starting demonstration, not a calibrated reference experiment.
+
+From `/home/clompa/spaces/AppleSplash/AppleSplash_3d`:
+
+```bash
+./scripts/build.sh
+python3 scripts/experiment.py run dam_break_3d --no-build
+```
+
+Each output ID must be new. For another run, use a new name and
+`--config experiments/3d/dam_break_3d.json`. The managed worker preserves input,
+executable, source/provenance, logs, status and records in that experiment folder.
+Check `records/metadata.json`: `parallel.backend` should be `OpenMP` and the
+thread limit should match your environment (four by default).
+
+## Fixed prepared 3D mesh
+
+`experiments/3d/fixed_sphere_3d.json` and `experiments/3d/fixed_apple_3d.json` are
+matching three-second examples using the prepared sphere and concave apple.
+They share the tank, fluid resolution, body pose, material density and solver
+settings. They test loading and static fluid interaction; their asset
+spacing/inset and startup density are not calibrated physical references.
+
+```bash
+python3 scripts/experiment.py run fixed_sphere_3d --no-build
+# Same scene with the prepared apple:
+python3 scripts/experiment.py run fixed_apple_3d --no-build
+```
+
+Add one `scene.objects` entry to a 3D experiment:
+
+```json
+{
+  "id": "sphere",
+  "shape": "mesh",
+  "asset": "../../assets/runtime/sphere/metadata.json",
+  "motion": "static",
+  "position": [0.12, 0.13, 0.12],
+  "orientation": [1, 0, 0, 0],
+  "density": 900
+}
+```
+
+The example assets are frozen under `assets/runtime/sphere/` and
+`assets/runtime/apple/`, so a fresh checkout can run them without generating a
+local preparation cache. Each bundle contains the original exported metadata,
+physical/inset meshes, sample CSV and NPZ, preserving their hashes and preparation
+identity. New preparation runs still write to ignored `assets/prepared/`.
+
+`asset` points to accepted **prepared metadata**, relative to the experiment file
+(absolute paths also work). Position is the physical COM in metres; orientation
+is a unit quaternion `[w,x,y,z]`. Density in kg/m³ scales the prepared reference
+mass and full body-local COM inertia. The physical mesh defines initial water
+exclusion with half a fluid spacing of clearance. It must be a valid closed solid,
+fit inside the tank's side bounds, and remain above the floor; the top is open.
+One prepared object is currently supported, with static, prescribed or dynamic
+motion. Its initial physical mesh must fit the side bounds and stay above the floor.
+
+Containment uses the [generalized winding number](https://igl.ethz.ch/projects/winding-number/):
+the sum of oriented triangle solid angles distinguishes solid interior from
+exterior, including concave notches. Nearest physical-triangle distance supplies
+the signed-distance magnitude. Bounding-box rejection skips distant queries when
+only containment or a clearance comparison is needed. The physical COM need not
+lie inside a concave solid. Closure and consistent edge orientation are checked
+at load time; the preparation pipeline still supplies the full solid validation.
+These queries only control initialization and penetration measurements. Akinci
+samples and pressure operators do not require convexity. Rigid collision proxies
+are a separate representation, independent of these physical surfaces.
+
+The loader verifies preparation status, units, COM frame, physical properties and
+file hashes. Imported samples retain their own spacing and inset, with no second
+offset or resampling. Akinci `V_b` is recomputed with the simulation kernel over
+the combined tank/object samples and is independent of material density. Existing
+density and both pressure projections consume these samples without a new solver.
+Fluid-object handling uses Akinci pressure; no geometric runtime fallback is added.
+
+Recordings copy the used prepared
+files under `records/assets/` and use relative paths, so moving the complete
+`records/` folder preserves replay without the original preparation cache.
+
+## Dynamic prepared 3D objects
+
+`experiments/3d/dynamic_apple_3d.json` and `dynamic_sphere_3d.json` are three-second
+development demos with divergence tolerance 0.001. Their tuning is intentional:
+the dynamic apple uses density tolerance 0.0001 and maximum timestep 0.004 s;
+the fixed apple and sphere demos use 0.00001 and 0.001 s. These are evolving
+examples, not matched or finalized baseline comparisons. The object responds to
+gravity and the opposite pressure impulses from both DFSPH stages. Run the apple with:
+
+```bash
+python3 scripts/experiment.py run dynamic_apple_3d --no-build
+```
+
+The object accepts `motion: "static"`, `"kinematic"`, or `"dynamic"`, plus optional
+`linear_velocity: [vx,vy,vz]` in m/s and `angular_velocity: [wx,wy,wz]` in rad/s.
+Both velocity vectors use WORLD axes. Static velocities must be zero. Kinematic
+rates remain prescribed: `x(t)=x(0)+t*v`, with a world-axis rotation multiplied
+on the left of the initial quaternion. Dynamic rates are initial conditions.
+
+Bullet 3.24 owns spatial solid motion and the five finite tank walls. A convex
+hull of each physical mesh's vertices, plus a small configured collision margin,
+approximates solid contact. It fills concavities for solid contact only; the
+physical mesh, inset, Akinci samples and penetration queries retain the original
+concave geometry. Density scales ORIGINAL physical-mesh mass/inertia, not hull
+properties. Metadata records this distinction. Collision decomposition is a
+possible later refinement; it does not require replacing fluid geometry.
+
+The full physical COM inertia is diagonalized once for Bullet. If Q maps principal
+axes to asset axes, the engine uses `R_engine=R_body*Q`, hull vertices `Q^T*x_body`,
+and the principal moments. Snapshots convert back using `R_body=R_engine*Q^T`.
+This keeps off-diagonal inertia effects and preserves asset poses in configs,
+recordings and visualization. Spatial gyroscopic motion uses Bullet's implicit
+body-frame formulation. See the pinned [Bullet rigid-body implementation](https://github.com/bulletphysics/bullet3/blob/3.24/src/BulletDynamics/Dynamics/btRigidBody.cpp).
+
+Coupling follows the existing sequential 2D schedule: predict boundary velocity,
+solve density, advect fluid, solve divergence, then apply the accumulated reactions
+and advance solids. Geometry is frozen inside each pressure solve. Bullet applies
+physical gravity once; the fluid-side gravity prediction is not another solid
+integration. Final sample positions/velocities and combined Akinci weights are
+refreshed after solid motion. No fluid-object geometric fallback or damping is added.
+Normal-contact impulse work uses substep-start inertia and excludes gyroscopic
+integration and Bullet's split positional stabilization.
+
 ## Build and run
 
 The standard `scripts/build.sh` enables OpenMP by default, including viewer builds.
@@ -76,7 +205,6 @@ scripts and the managed experiment worker default to four threads, while honorin
 an explicit `OMP_NUM_THREADS`/`OMP_DYNAMIC` environment setting.
 
 To select an explicit OpenMP build tree:
-
 
 ```bash
 BUILD_DIR=/home/clompa/spaces/AppleSplash/AppleSplash_openmp/build-openmp \

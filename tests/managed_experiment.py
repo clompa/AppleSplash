@@ -72,7 +72,17 @@ print('end', flush=True)
         assert (real / "records/diagnostics.csv").exists()
         assert (real / "records/config.json").exists()
         assert (real / "provenance.json").exists()
-        assert sorted(p.name for p in (work / "results").iterdir()) == ["detached", "real"]
+        # A moved input.json must resolve mesh paths from the original experiment
+        # folder. The stand-in isolates this launch concern from asset validation.
+        mesh_scene = {"dimension": 3, "scene": {"objects": [
+            {"shape": "mesh", "asset": "prepared/sphere/metadata.json"}]}}
+        config.write_text(json.dumps(mesh_scene))
+        result = launch("run", "relative_mesh", fake)
+        assert result.returncode == 0, result.stdout + result.stderr
+        copied = json.loads((work / "results/relative_mesh/input.json").read_text())
+        assert copied["scene"]["objects"][0]["asset"] == str(work / "prepared/sphere/metadata.json")
+        assert json.loads(config.read_text()) == mesh_scene  # Source remains untouched.
+        assert sorted(p.name for p in (work / "results").iterdir()) == ["detached", "real", "relative_mesh"]
     print("Managed launcher: detached survival, frozen inputs, overwrite refusal and real recording passed")
 
 

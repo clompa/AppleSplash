@@ -63,3 +63,19 @@ mass and full COM inertia tensor are inherited unchanged from inspection, at
 reference density 1 kg/m³, with units and frame recorded. The offline pipeline
 exports no Bullet collision proxy: the simulator constructs a separate contact
 hull and scales the physical mass/inertia using the experiment's density.
+
+## Frozen runtime examples
+
+`runtime/sphere/` and `runtime/apple/` contain accepted, immutable sample exports
+used by the committed 3D experiments. Each includes `metadata.json`,
+`physical_mesh.obj`, `inset_mesh.obj`, `samples.csv`, and `samples.npz`. The files
+are copied byte-for-byte from a successful preparation; original hashes, units,
+COM frame, quality checks and preparation IDs remain in the metadata.
+
+These small bundles are versioned so simulation examples work in a fresh checkout.
+The generated `prepared/` cache stays ignored, including intermediate inspections,
+failed trials and extraction grids. Re-running preparation may create a different
+content ID when generator code, dependencies or runtime change; it does not replace
+these frozen example inputs. Select a newly accepted bundle explicitly when changing
+an experiment's geometry. Apple source, licensing and conversion provenance are in
+`sources/food_apple_01/`; sphere fixture provenance is in `sources/fixtures/sphere/`.
