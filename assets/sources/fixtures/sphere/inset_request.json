@@ -1,0 +1,30 @@
+{
+  "request_version": 1,
+  "source_mesh": "sphere.obj",
+  "source_unit_m": 0.001,
+  "source_to_y_up_rotation": [
+    [
+      1,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      1
+    ],
+    [
+      0,
+      -1,
+      0
+    ]
+  ],
+  "target_spacing_m": 0.005,
+  "inward_offset_m": 0.002,
+  "seed": 0,
+  "offset": {
+    "grid_resolution": 64,
+    "error_tolerance_m": 0.001,
+    "probe_count": 4096
+  }
+}

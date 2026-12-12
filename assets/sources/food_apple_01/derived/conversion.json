@@ -1,0 +1,53 @@
+{
+  "source": "original/food_apple_01_1k.gltf",
+  "output": "derived/apple.obj",
+  "node": "food_apple_01",
+  "node_transform": [
+    [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.0,
+      1.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.0,
+      0.0,
+      1.0,
+      0.0
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "units": "metres; glTF 2.0",
+  "up_axis": "y",
+  "source_vertices": 4019,
+  "output_vertices": 3504,
+  "exact_duplicate_vertices_welded": 515,
+  "triangles": 7012,
+  "triangle_coordinates_unchanged": true,
+  "physical_dimensions_m": [
+    0.09756118059158325,
+    0.08538994403897959,
+    0.09590170904994011
+  ],
+  "trimesh_version": "5.2.4",
+  "script_sha256": "9667c69ee288ab681ae03e19ae54897ecdacdc5cdaa06bdf50653ea95b0897ee",
+  "original_sha256": {
+    "original/food_apple_01.bin": "f14ff9647fdd9f5a59ef325f94154e91f1f14cc2563cd3fb572c4fe9ce5756ca",
+    "original/food_apple_01_1k.gltf": "6a7dc1cda1271c8b08e36e2b9fd44371b7149cca6262c71bc36d971cdac4325f",
+    "original/textures/food_apple_01_diff_1k.jpg": "b7fc17cfb5013958167bbc089ea4d1c193fb1c61ea4f3c974a9894ed9ba82e8a",
+    "original/textures/food_apple_01_nor_gl_1k.jpg": "c81b1e51ce7e789b65bfde2f046dcb5ba5773b5c6be3e572313be0600c51721b",
+    "original/textures/food_apple_01_rough_1k.jpg": "2e5a503af38df7b570b0e81cc9563125f0913b466e01140d4e24ea5ebdbec587"
+  },
+  "output_sha256": "fdd8cd0ae286764120993633499f672addfb10f5b2761bd35b39b3213c25fa18"
+}

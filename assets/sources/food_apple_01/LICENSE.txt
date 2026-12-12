@@ -1,0 +1,8 @@
+Food Apple 01 by Oliver Harries, provided by Poly Haven.
+Asset page: https://polyhaven.com/a/food_apple_01
+Poly Haven declares this asset CC0 1.0:
+https://polyhaven.com/license
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The original glTF, binary geometry buffer, and 1K textures are preserved in
+original/. Derived geometry and preparation metadata are kept separately.

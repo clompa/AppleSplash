@@ -6,6 +6,7 @@ __pycache__/
 *.pyc
 /polyscope.ini
 /imgui.ini
+/assets/prepared/
 /clompa_docs/
 /docs/
 

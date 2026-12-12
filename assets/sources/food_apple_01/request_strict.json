@@ -1,0 +1,19 @@
+{
+  "request_version": 1,
+  "source_mesh": "derived/apple.obj",
+  "source_unit_m": 1.0,
+  "source_to_y_up_rotation": [[1,0,0], [0,1,0], [0,0,1]],
+  "target_spacing_m": 0.005,
+  "inward_offset_m": 0.002,
+  "seed": 0,
+  "offset": {
+    "grid_resolution": 96,
+    "error_tolerance_m": 0.0005,
+    "probe_count": 8192,
+    "allow_topology_change": false
+  },
+  "sampling": {
+    "coverage_tolerance_m": 0.00625,
+    "probe_count": 8192
+  }
+}

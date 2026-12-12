@@ -1,0 +1,20 @@
+{
+  "source": "derived/apple.obj",
+  "output": "derived/apple_convex.obj",
+  "operation": "trimesh convex_hull; a separate approximate physical body",
+  "limitations": "Fills concavities, dimples and handle-like stem details; not the original scan",
+  "vertices": 1749,
+  "triangles": 3494,
+  "original_volume_m3": 0.00041993970350966765,
+  "convex_volume_m3": 0.0004325900903737686,
+  "relative_volume_increase": 0.03012429346016754,
+  "physical_dimensions_m": [
+    0.09756118059158325,
+    0.08538994403897959,
+    0.09590170904994011
+  ],
+  "source_sha256": "fdd8cd0ae286764120993633499f672addfb10f5b2761bd35b39b3213c25fa18",
+  "output_sha256": "8718c88abc5bf7bfe1441e92efc44486654f0bcd75d0346e0b745f2327177933",
+  "script_sha256": "9667c69ee288ab681ae03e19ae54897ecdacdc5cdaa06bdf50653ea95b0897ee",
+  "trimesh_version": "5.2.4"
+}

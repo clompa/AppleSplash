@@ -1,0 +1,51 @@
+{
+  "asset_url": "https://polyhaven.com/a/food_apple_01",
+  "files_api": "https://api.polyhaven.com/files/food_apple_01",
+  "info_api": "https://api.polyhaven.com/info/food_apple_01",
+  "author": "Oliver Harries",
+  "license": "CC0-1.0",
+  "license_url": "https://polyhaven.com/license",
+  "downloaded_on": "2026-12-11",
+  "files": [
+    {
+      "path": "original/food_apple_01.bin",
+      "download_url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/food_apple_01/food_apple_01.bin",
+      "bytes": 170680,
+      "published_md5_verified": true,
+      "md5": "26b23e40de43097b0185a0d93cd72d3b",
+      "sha256": "f14ff9647fdd9f5a59ef325f94154e91f1f14cc2563cd3fb572c4fe9ce5756ca"
+    },
+    {
+      "path": "original/food_apple_01_1k.gltf",
+      "download_url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/food_apple_01/food_apple_01_1k.gltf",
+      "bytes": 2705,
+      "published_md5_verified": true,
+      "md5": "222a8e136b40f36c1acb87a6036c1106",
+      "sha256": "6a7dc1cda1271c8b08e36e2b9fd44371b7149cca6262c71bc36d971cdac4325f"
+    },
+    {
+      "path": "original/textures/food_apple_01_diff_1k.jpg",
+      "download_url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/food_apple_01/food_apple_01_diff_1k.jpg",
+      "bytes": 183791,
+      "published_md5_verified": true,
+      "md5": "3ddf2b8313f20c95f3e04fb057b32d7b",
+      "sha256": "b7fc17cfb5013958167bbc089ea4d1c193fb1c61ea4f3c974a9894ed9ba82e8a"
+    },
+    {
+      "path": "original/textures/food_apple_01_nor_gl_1k.jpg",
+      "download_url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/food_apple_01/food_apple_01_nor_gl_1k.jpg",
+      "bytes": 63513,
+      "published_md5_verified": true,
+      "md5": "e456cb63d6a4c298c826b63be0adfaf7",
+      "sha256": "c81b1e51ce7e789b65bfde2f046dcb5ba5773b5c6be3e572313be0600c51721b"
+    },
+    {
+      "path": "original/textures/food_apple_01_rough_1k.jpg",
+      "download_url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/food_apple_01/food_apple_01_rough_1k.jpg",
+      "bytes": 53123,
+      "published_md5_verified": true,
+      "md5": "e46e242f52a3c2138a1e8c6ce0d82438",
+      "sha256": "2e5a503af38df7b570b0e81cc9563125f0913b466e01140d4e24ea5ebdbec587"
+    }
+  ]
+}
