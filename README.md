@@ -218,6 +218,25 @@ refreshed after solid motion. No fluid-object geometric fallback or damping is a
 Normal-contact impulse work uses substep-start inertia and excludes gyroscopic
 integration and Bullet's split positional stabilization.
 
+## Local experiment batches
+
+`scripts/local_batch.sh` runs an editable list of config paths sequentially,
+building once. Its default queue selects the apple drop, apple dam break and
+water-only dam break from `experiments/3d/object_baseline/`. The renamed coarse water-only suite lives in
+`experiments/3d/baseline_short/`, with numbered `01_short_...` config names.
+
+```bash
+./scripts/local_batch.sh --plot
+./scripts/local_batch.sh --no-build --plot experiments/3d/baseline_short/*.json
+```
+
+Explicit config paths replace the script's default list. Relative config paths
+are resolved from the repository. Each `NAME.json` owns `outputs/NAME/`, including
+its simulator `console.log`, status, frozen inputs, `records/`, and optional
+`plots/`. Existing outputs are refused before running the queue; the batch stops
+on the first failed simulation or plot. Follow a run with `tail -f` on its
+`console.log`.
+
 ## Build and run
 
 The standard `scripts/build.sh` enables OpenMP by default, including viewer builds.
