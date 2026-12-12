@@ -57,11 +57,17 @@ void warm_coefficients(const Particles<D> &p, const std::vector<double> &history
     });
 }
 template <int D>
-void store_history(const Particles<D> &p, const std::vector<double> &accumulated, double scale,
+void store_history(const Particles<D> &p, const SphOperators<D> &geometry,
+                   const std::vector<double> &accumulated, double scale, double min_response,
                    std::vector<double> &history) {
     history.resize(accumulated.size());
+    // A weak constraint may acquire large stiffness during this solve. Its
+    // applied pressure stays in accumulated until the solve finishes, but it
+    // must not become a future warm guess when neighbors return or move closer.
     for_each_particle(history.size(), [&](std::size_t i) {
-        history[i] = scale * p.density_ratio[i] * accumulated[i];
+        history[i] = geometry.constraint_response()[i] > min_response
+                         ? scale * p.density_ratio[i] * accumulated[i]
+                         : 0.0;
     });
 }
 
@@ -111,11 +117,32 @@ template <int D> void DfsphSolver<D>::reset_history() {
 }
 
 template <int D>
+std::size_t DfsphSolver<D>::invalidate_unsupported_history(const SphOperators<D> &geometry) {
+    std::size_t cleared = 0;
+    const auto &response = geometry.constraint_response();
+    // Clear BOTH stages as soon as support is lost. A later rebuild may restore
+    // support before that stage runs again; the old guess must already be gone.
+    for (std::size_t i = 0; i < response.size(); ++i) {
+        if (response[i] > settings_.warm_start_min_response)
+            continue;
+        for (auto *history : {&density_history_, &divergence_history_})
+            if (i < history->size() && (*history)[i] != 0.0) {
+                (*history)[i] = 0.0;
+                ++cleared;
+            }
+    }
+    return cleared;
+}
+
+template <int D>
 ProjectionStats DfsphSolver<D>::solve_density(Particles<D> &p, const SphOperators<D> &geometry,
                                               TankBoundaries<D> &walls, double dt, double mass,
                                               StepStats<D> &step, PressureReactions<D> *reactions) {
     require_timestep(dt);
     ProjectionStats stats;
+    // Standalone projection callers also get the check. In normal stepping it
+    // already ran after rebuild, so no entry is cleared or counted twice.
+    step.warm_start_history_resets += invalidate_unsupported_history(geometry);
     const double initial_energy = kinetic_energy(p, mass);
     const double initial_contact = step.contact_kinetic_change;
     std::vector<double> residual(p.velocity.size()), coefficients(p.velocity.size());
@@ -150,7 +177,8 @@ ProjectionStats DfsphSolver<D>::solve_density(Particles<D> &p, const SphOperator
         stats.final_pressure_mean = pressure_residual(residual, accumulated);
         ++stats.iterations;
     }
-    store_history(p, accumulated, dt, density_history_);
+    if (settings_.warm_start)
+        store_history(p, geometry, accumulated, dt, settings_.warm_start_min_response, density_history_);
     finish_stats(stats, p, mass, initial_energy, initial_contact, step,
                  settings_.density_tolerance);
     return stats;
@@ -162,6 +190,7 @@ ProjectionStats DfsphSolver<D>::solve_divergence(Particles<D> &p, const SphOpera
                                                  StepStats<D> &step, PressureReactions<D> *reactions) {
     require_timestep(dt);
     ProjectionStats stats;
+    step.warm_start_history_resets += invalidate_unsupported_history(geometry);
     const double initial_energy = kinetic_energy(p, mass);
     const double initial_contact = step.contact_kinetic_change;
     std::vector<double> residual(p.velocity.size()), coefficients(p.velocity.size());
@@ -194,7 +223,8 @@ ProjectionStats DfsphSolver<D>::solve_divergence(Particles<D> &p, const SphOpera
         stats.final_pressure_mean = pressure_residual(residual, accumulated);
         ++stats.iterations;
     }
-    store_history(p, accumulated, 1.0, divergence_history_);
+    if (settings_.warm_start)
+        store_history(p, geometry, accumulated, 1.0, settings_.warm_start_min_response, divergence_history_);
     finish_stats(stats, p, mass, initial_energy, initial_contact, step,
                  settings_.divergence_tolerance);
     return stats;

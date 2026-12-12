@@ -34,6 +34,7 @@ void SphOperators<D>::rebuild(Particles<D> &particles, const BoundarySamples<D> 
     particles.density_rate.resize(particle_count);
     particles.divergence.resize(particle_count);
     inverse_diagonal_.resize(particle_count);
+    constraint_response_.resize(particle_count);
     gradient_sum_.resize(particle_count);
 
     // Cache density sums and the local response of density to velocity corrections.
@@ -75,6 +76,10 @@ void SphOperators<D>::rebuild(Particles<D> &particles, const BoundarySamples<D> 
         // so they enter the sum gradient but NOT neighbor_squared_sum.
         // Equivalently D_i = |J_i|²: J_ii=G_i, J_ij=-g_ij for fluid j != i.
         const double diagonal = total_gradient.squaredNorm() + fluid_gradient_squared_sum;
+        // Preserve the actual constraint strength before the numerical floor can
+        // hide isolation. R² removes length units, allowing one history threshold
+        // across uniformly scaled scenes. This does not change the pressure factor.
+        constraint_response_[i] = kernel_.radius() * kernel_.radius() * diagonal;
         // BK15 Sec. 3.2 clamps the mass-form denominator Q at 1e-6.
         // In our SI per-unit-depth convention Q=rho0² D [kg²/m^8].
         // Floor D at epsilon_Q/rho0², rather than disabling sparse particles.

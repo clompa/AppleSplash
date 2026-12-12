@@ -25,6 +25,8 @@ struct ProjectionStats {
 template <int D> struct StepStats {
     double dt = 0.0, wall_seconds = 0.0;
     ProjectionStats density, divergence;
+    // Nonzero cached entries cleared this step; density/divergence count separately.
+    std::size_t warm_start_history_resets = 0;
     // Body impulses from pressure only; tank contact remains in contact_impulse.
     PressureReactions<D> density_pressure, divergence_pressure;
     RigidContactStats<D> rigid_contact;

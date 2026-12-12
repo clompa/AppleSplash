@@ -371,6 +371,7 @@ template <int D> Json diagnostics(const Simulation<D> &sim, double initial_energ
         {"dt_compression_rate_max", step_stats.dt * rate_max},
         {"divergence_excluded_particles", excluded},
         {"density_iterations", step_stats.density.iterations},
+        {"warm_start_history_resets", step_stats.warm_start_history_resets},
         {"divergence_iterations", step_stats.divergence.iterations},
         {"divergence_correction", config.divergence_correction ? 1 : 0},
         {"density_initial_residual", step_stats.density.initial_mean},

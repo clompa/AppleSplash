@@ -425,6 +425,127 @@ void changing_support_warm_test() {
           "transported warm stiffness cannot inject pair energy");
 }
 
+/** Constraint strength uses the full Jacobian row, including boundaries, and
+ * stays dimensionless when lengths, sampling and kernel radius scale together.
+ */
+template <int D> void constraint_response_test() {
+    Config<D> c;
+    c.spacing = .025;
+    c.support_radius = .1;
+    BoundarySamples<D> empty;
+    Particles<D> p;
+    const Vec<D> center = Vec<D>::Constant(.5);
+    p.position = {center, center - .025 * Vec<D>::Unit(0), center + .025 * Vec<D>::Unit(0)};
+    p.velocity.assign(3, Vec<D>::Zero());
+    SphOperators<D> geometry(c, empty);
+    geometry.rebuild(p, empty);
+
+    // At the center the two gradient vectors cancel, but the sum of their
+    // squared magnitudes is positive: symmetric interior fluid is supported.
+    CubicSpline<D> kernel(c.support_radius);
+    const Vec<D> g = c.particle_volume() * kernel.gradient(p.position[0] - p.position[1]);
+    const double expected = c.support_radius * c.support_radius * 2 * g.squaredNorm();
+    check(expected > 0, "symmetric fixture has a pressure response");
+    near(geometry.constraint_response()[0], expected, 1e-12, "squared gradients prevent cancellation");
+
+    // Uniform rescaling changes the dimensional diagonal, not R² times it.
+    auto scaled = c;
+    scaled.spacing *= 2;
+    scaled.support_radius *= 2;
+    for (auto &position : p.position) position *= 2;
+    SphOperators<D> scaled_geometry(scaled, empty);
+    scaled_geometry.rebuild(p, empty);
+    near(scaled_geometry.constraint_response()[0], expected, 1e-12, "response is scale invariant");
+
+    // A truly isolated particle has zero response even though its inverse
+    // diagonal is finite because of the numerical floor. Boundary support alone
+    // can then make this same particle eligible to retain pressure history.
+    p.position = {center};
+    p.velocity = {Vec<D>::Zero()};
+    geometry.rebuild(p, empty);
+    near(geometry.constraint_response()[0], 0, 0, "response is measured before the floor");
+    BoundarySamples<D> boundary;
+    boundary.position = {center - .025 * Vec<D>::Unit(0)};
+    boundary.velocity = {Vec<D>::Zero()};
+    boundary.volume = {c.particle_volume()};
+    geometry.rebuild(p, boundary);
+    const double wall_response = c.support_radius * c.support_radius * g.squaredNorm();
+    near(geometry.constraint_response()[0], wall_response, 1e-12, "Akinci gradients support the constraint");
+    check(wall_response > c.warm_start_min_response, "wall-only fixture retains meaningful support");
+}
+
+/** Include many unaffected particles so global averaging cannot hide a stale
+ * pair guess from this regression, as it did in the dam-break failure.
+ */
+template <int D> void history_loss_test(bool isolate, bool density) {
+    Config<D> c;
+    c.tank = {Vec<D>::Zero(), Vec<D>::Ones()};
+    c.spacing = c.boundary_spacing = .07;
+    c.support_radius = .1;
+    Particles<D> p;
+    p.position = {Vec<D>::Constant(.5), Vec<D>::Constant(.5)};
+    p.position[1].x() += .05;
+
+    // Independent stationary particles above the open tank add no pair forces.
+    // The active pair is slightly compressed, giving both projections a real
+    // pressure history without overriding any density or gradient calculation.
+    for (int i = 0; i < 1024; ++i) {
+        Vec<D> background = Vec<D>::Constant(.5);
+        background.x() = 10 + .3 * i;
+        background.y() = 2;
+        p.position.push_back(background);
+    }
+    p.velocity.assign(p.position.size(), Vec<D>::Zero());
+    BoundarySamples<D> empty;
+    SphOperators<D> geometry(c, empty);
+    geometry.rebuild(p, empty);
+    TankBoundaries<D> walls(c);
+    walls.reset_contacts(p.position.size());
+    StepStats<D> step;
+    DfsphSolver<D> solver({1e-4, 1e-3, .5, 2, 1, 200, true, c.warm_start_min_response});
+
+    // Populate the two independent histories. Re-impose approach for divergence;
+    // density projection may already have removed that relative motion.
+    solver.solve_density(p, geometry, walls, .001, c.mass(), step);
+    p.velocity[0].x() = 1;
+    p.velocity[1].x() = -1;
+    solver.solve_divergence(p, geometry, walls, .001, c.mass(), step);
+
+    // Lose effective support. Test the rebuild notification in the isolated
+    // variant, and the standalone projection's entry check in the weak variant.
+    p.position[1].x() = .5 + (isolate ? .2 : c.support_radius - 1e-6);
+    geometry.rebuild(p, empty);
+    check(geometry.constraint_response()[0] < c.warm_start_min_response, "pair loses support");
+    if (isolate) {
+        // No projection runs before reconnection: memory must already be gone.
+        check(solver.invalidate_unsupported_history(geometry) == 4, "both pair histories are cleared");
+        check(solver.invalidate_unsupported_history(geometry) == 0, "resets count nonzero entries only");
+    } else {
+        // Standalone callers may rebuild geometry themselves. Projection entry
+        // clears their history too; fresh weak corrections remain enabled, but
+        // their potentially large coefficients must not become future guesses.
+        p.velocity[0].x() = 1;
+        p.velocity[1].x() = -1;
+        const auto weak = solver.solve_divergence(p, geometry, walls, .001, c.mass(), step);
+        check(step.warm_start_history_resets == 4, "standalone solve clears both histories");
+        check(weak.eligible == static_cast<int>(p.position.size()), "weak particles remain in the solve");
+        check(weak.initial_mean > 0, "weak fixture exercises a fresh pressure update");
+        check(solver.invalidate_unsupported_history(geometry) == 0, "weak updates are not cached");
+    }
+
+    // Reconnection starts cold for either stage, while normal iteration remains
+    // enabled. Equality before/after warming detects any resurrected coefficient.
+    p.position[1].x() = .55;
+    for (auto &velocity : p.velocity) velocity.setZero();
+    geometry.rebuild(p, empty);
+    const auto rejoined = density
+        ? solver.solve_density(p, geometry, walls, .001, c.mass(), step)
+        : solver.solve_divergence(p, geometry, walls, .001, c.mass(), step);
+    near(rejoined.after_warm_mean, rejoined.initial_mean, 1e-14, "reconnected pair has no stale warm guess");
+    check(rejoined.converged, "reconnected projection converges");
+    check(step.wall_contacts == 0, "history regression is independent of contact");
+}
+
 void migration_test() {
     auto j = scene().json();
     j["solver"]["min_divergence_neighbors"] = 0;
@@ -438,6 +559,14 @@ void migration_test() {
     }
     check(rejected, "nonzero retired cutoff produces migration message");
     check(Config<2>::parse(scene().json()).warm_start == false, "cold-start setting round trips");
+    // The threshold is an experiment control, not a hidden particle-count rule.
+    j = scene().json();
+    j["solver"]["warm_start_min_response"] = .002;
+    near(Config<2>::parse(j).warm_start_min_response, .002, 0, "history threshold round trips");
+    j["solver"]["warm_start_min_response"] = -1;
+    rejected = false;
+    try { Config<2>::parse(j); } catch (const std::exception &) { rejected = true; }
+    check(rejected, "negative history threshold is rejected");
 }
 } // namespace
 int main() {
@@ -451,6 +580,13 @@ int main() {
         zero_compression_warm_test<3>();
         warm_timestep_and_separation_test();
         changing_support_warm_test();
+        constraint_response_test<2>();
+        constraint_response_test<3>();
+        for (bool isolate : {false, true})
+            for (bool density : {false, true}) {
+                history_loss_test<2>(isolate, density);
+                history_loss_test<3>(isolate, density);
+            }
         migration_test();
         std::cout
             << "DFSPH paper equations, floor, sparse support, warm release and migration passed\n";

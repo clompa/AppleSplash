@@ -9,6 +9,7 @@ struct SolverSettings {
     double density_tolerance, divergence_tolerance, relaxation;
     int min_density_iterations, min_divergence_iterations, max_iterations;
     bool warm_start;
+    double warm_start_min_response = 1e-3;
 };
 
 /** Bender & Koschier 2015, Algorithms 2/3, in rest-volume-normalized form, D dimensions.
@@ -22,6 +23,13 @@ template <int D> class DfsphSolver {
     explicit DfsphSolver(SolverSettings settings) : settings_(settings) {}
     /** Clear both pressure histories after reset or arbitrary external state changes. */
     void reset_history();
+    /** Clear both cached guesses where effective interactions have disappeared.
+     * Call after every geometry rebuild, even without an intervening projection:
+     * otherwise a temporarily isolated particle could later revive stale pressure.
+     * Returns the number of nonzero history entries cleared (both stages counted).
+     * This never changes velocities or pressure already applied inside a solve.
+     */
+    std::size_t invalidate_unsupported_history(const SphOperators<D> &geometry);
     /** Optional ledger is initialized by the caller from this solve's body poses.
      * Measurement/contact calls never write it; only applied pressure increments do.
      */

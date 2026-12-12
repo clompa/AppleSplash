@@ -19,7 +19,7 @@ Simulation<D>::Simulation(const Config<D> &config)
       previous_dt_(config.initial_dt),
       solver_({config.density_tolerance, config.divergence_tolerance, config.relaxation,
                config.min_density_iterations, config.min_divergence_iterations,
-               config.max_iterations, config.warm_start}) {
+               config.max_iterations, config.warm_start, config.warm_start_min_response}) {
 
     // Exclude initial cells occupied by the physical solid, retaining row-major
     // ordering and contiguous IDs. No particles are deleted during time stepping.
@@ -32,6 +32,10 @@ Simulation<D>::Simulation(const Config<D> &config)
 
 template <int D> void Simulation<D>::prepare_geometry() {
     operators_.rebuild(particles_, boundaries_.samples());
+    // Geometry may lose and regain support between projections (e.g. a moving
+    // body or a spray particle). Forget stale pressure at the loss, not only
+    // when the next solve happens to inspect its now-restored neighborhood.
+    stats_.warm_start_history_resets += solver_.invalidate_unsupported_history(operators_);
 }
 
 template <int D> void Simulation<D>::refresh_geometry() {

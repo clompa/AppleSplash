@@ -609,6 +609,16 @@ by default. Accumulated pressure can decrease without becoming negative; Jacobi
 relaxation defaults to 0.25 for the tested scenes. Warm starts reuse the complete
 previous summed stiffness with timestep scaling, independently of current local
 compression; signed Jacobi increments release any pressure no longer needed.
+Cached stiffness is retained only while the constraint has effective support.
+`solver.warm_start_min_response` (default `0.001`) compares against
+`R² * (|G_i|² + sum_j |g_ij|²)` before the denominator floor, including Akinci
+boundary gradients. Both histories are cleared after a rebuild if response is
+at or below this threshold, and weak constraints do not save new guesses. Zero
+clears exactly unresponsive constraints only. Every particle still participates
+in both pressure solves; neither convergence tolerances nor pressure equations
+are changed. `warm_start_history_resets` counts nonzero cached entries cleared
+per timestep (the two stages count separately). This numerical history policy
+prevents isolated spray from carrying large stiffness into a new neighborhood.
 The numerical helpers document equation references, units, and normalization.
 Full Jacobi updates were unstable in the accumulated-pressure compression test;
 relaxation 0.25 is the tested default, not a universal convergence guarantee.

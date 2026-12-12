@@ -72,6 +72,10 @@ template <int D> struct Config {
            relaxation = default_relaxation();
     int min_density_iterations = 2, min_divergence_iterations = 1, max_iterations = 200;
     bool warm_start = true;
+    // Retain cached stiffness only while R² * constraint_diagonal exceeds this
+    // dimensionless response. This guards history, not pressure participation.
+    // Zero disables the weak-response cutoff but still clears exactly zero support.
+    double warm_start_min_response = 1e-3;
     // Ablation switch for step(): density correction and geometric contact stay enabled.
     bool divergence_correction = true;
 

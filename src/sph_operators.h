@@ -10,8 +10,7 @@ namespace apple {
  * g_ij = A grad_i W_ij [1/m], G_i includes boundary gradients.
  * Akinci V_b have the same units as A. Boundary positions, velocities and
  * V_b remain prescribed during each solve; continuity uses relative velocities.
- * Only SphOperators<2> is compiled for now: the boundary samples and pressure
- * ledger it reads and writes are still 2D types (made generic in a later step).
+ * Compiled for both 2D and 3D; the same operators handle both dimensions.
  */
 template <int D> class SphOperators {
   public:
@@ -48,6 +47,15 @@ template <int D> class SphOperators {
     const std::vector<double> &inverse_diagonal() const {
         return inverse_diagonal_;
     }
+    /** R² * (|G_i|² + sum_j |g_ij|²), before the denominator floor.
+     * This dimensionless constraint response measures effective interactions,
+     * including Akinci boundaries. Zero means the constraint cannot respond.
+     * The squared-neighbor term stays positive in symmetric fluid interiors,
+     * where the vector sum G_i can cancel despite strong support.
+     */
+    const std::vector<double> &constraint_response() const {
+        return constraint_response_;
+    }
     const auto &fluid_neighbors() const {
         return fluid_neighbors_;
     }
@@ -72,5 +80,6 @@ template <int D> class SphOperators {
     bool has_boundary_motion_ = false;
     Positions<D> gradient_sum_;
     std::vector<double> inverse_diagonal_;
+    std::vector<double> constraint_response_; // Unfloored response for history validity only.
 };
 } // namespace apple
