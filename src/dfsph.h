@@ -3,7 +3,7 @@
 
 namespace apple {
 /** Numerical controls only; tolerances are positive relative density changes.
- * Relaxation and the bounded warm guess are documented departures from Algorithms 2 and 3.
+ * Relaxation damps new Jacobi increments; it does not scale the reused warm guess.
  */
 struct SolverSettings {
     double density_tolerance, divergence_tolerance, relaxation;

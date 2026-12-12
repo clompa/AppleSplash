@@ -290,6 +290,47 @@ void warm_start_test() {
                  "refresh resets histories");
     }
 }
+
+/** A solved constraint can still carry pressure. Exercise full reuse followed
+ * by release, in both dimensions, without any mandatory iteration hiding it.
+ */
+template <int D> void zero_compression_warm_test() {
+    Config<D> c;
+    c.tank = {Vec<D>::Zero(), Vec<D>::Ones()};
+    c.block = {Vec<D>::Constant(.4), Vec<D>::Constant(.6)};
+    c.spacing = c.boundary_spacing = .025;
+    c.support_radius = .1;
+    BoundarySamples<D> empty;
+    Particles<D> p;
+    p.position = {Vec<D>::Constant(.5), Vec<D>::Constant(.5)};
+    p.position[1].x() += .05;
+    p.velocity = {Vec<D>::Zero(), Vec<D>::Zero()};
+    p.velocity[0].x() = 1;
+    p.velocity[1].x() = -1;
+    SphOperators<D> geometry(c, empty);
+    geometry.rebuild(p, empty);
+    TankBoundaries<D> walls(c);
+    walls.reset_contacts(2);
+    StepStats<D> step;
+    DfsphSolver<D> solver({1e-12, 1e-12, .25, 0, 0, 200, true});
+
+    // First create a nonzero pressure history from an approaching pair.
+    const auto first = solver.solve_divergence(p, geometry, walls, .001, c.mass(), step);
+    check(first.converged && first.iterations > 0, "pair creates converged pressure history");
+    for (auto &velocity : p.velocity)
+        velocity.setZero();
+
+    // The new velocities need no pressure. Full reuse initially causes expansion,
+    // so the active-pressure residual must request iterations to release it.
+    // With the old zero-compression cap, this solve incorrectly skips reuse.
+    const auto released = solver.solve_divergence(p, geometry, walls, .0005, c.mass(), step);
+    near(released.initial_mean, 0, 0, "new pair starts with zero compression");
+    check(released.iterations > 0, "zero compression does not discard pressure history");
+    check(released.converged, "unneeded warm pressure is released");
+    for (const auto &velocity : p.velocity)
+        near(velocity.norm(), 0, 1e-8, "pressure release restores stationary pair");
+}
+
 // Verify the adaptive warm guess itself, before any new Jacobi increment can
 // conceal an incorrect timestep power. Expected values use literal mass terms.
 void warm_timestep_and_separation_test() {
@@ -331,22 +372,9 @@ void warm_timestep_and_separation_test() {
         for (std::size_t i = 0; i < n; ++i) {
             for (std::size_t j = 0; j < n; ++j)
                 rho[i] += mass * kernel.value((before.position[i] - before.position[j]).norm());
+            // Reuse the complete summed stiffness, with only the timestep-power
+            // conversion. Current compression must not cap the pressure guess.
             kappa[i] *= density ? (old_dt * old_dt) / (new_dt * new_dt) : old_dt / new_dt;
-            Vec2 sum_gradient = Vec2::Zero();
-            double gradient_squared = 0, rate = 0;
-            for (std::size_t j = 0; j < n; ++j) {
-                const Vec2 gradient =
-                    mass * kernel.gradient(before.position[i] - before.position[j]);
-                sum_gradient += gradient;
-                gradient_squared += gradient.squaredNorm();
-                rate += (before.velocity[i] - before.velocity[j]).dot(gradient);
-            }
-            const double alpha =
-                rho[i] / std::max(sum_gradient.squaredNorm() + gradient_squared, 1e-6);
-            const double cap = density ? std::max(rho[i] + new_dt * rate - c.rest_density, 0.0) *
-                                             alpha / (new_dt * new_dt)
-                                       : std::max(rate, 0.0) * alpha / new_dt;
-            kappa[i] = std::min(kappa[i], cap);
         }
         auto warm_velocity = before.velocity;
         for (std::size_t i = 0; i < n; ++i)
@@ -371,8 +399,9 @@ void warm_timestep_and_separation_test() {
     }
 }
 
-// Transport from an almost empty support to a strongly interacting pair used to
-// amplify the old stiffness by many orders of magnitude, despite small residuals.
+// An almost empty support can store a large stiffness. When the pair gains
+// support, signed increments must release excess warm pressure without adding
+// kinetic energy, even though the reused guess is no longer capped.
 void changing_support_warm_test() {
     auto c = scene();
     BoundarySamples<2> empty;
@@ -418,6 +447,8 @@ int main() {
         static_boundary_floor_test();
         sparse_and_singular_test();
         warm_start_test();
+        zero_compression_warm_test<2>();
+        zero_compression_warm_test<3>();
         warm_timestep_and_separation_test();
         changing_support_warm_test();
         migration_test();

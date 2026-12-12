@@ -44,20 +44,16 @@ void divergence_residual(const Particles<D> &p, double dt, std::vector<double> &
  * s_i=rho_i/rho0 is positive because the density sum includes the particle itself.
  */
 template <int D>
-void warm_coefficients(const Particles<D> &p, const SphOperators<D> &geometry,
-                       const std::vector<double> &residual, const std::vector<double> &history,
-                       double dt, double scale, double relaxation, bool enabled,
+void warm_coefficients(const Particles<D> &p, const std::vector<double> &history,
+                       double scale, bool enabled,
                        std::vector<double> &coefficients) {
+    // Reuse the complete previous pressure solution as an initial guess. A small
+    // current compression does not imply small pressure (e.g. resting water).
+    // The iterations below can release this guess if it now causes expansion.
     for_each_particle(coefficients.size(), [&](std::size_t i) {
-        const double guess = enabled && history.size() == coefficients.size()
-                                 ? history[i] / (scale * p.density_ratio[i])
-                                 : 0.0;
-        // A transported stiffness can be enormous when a formerly weak gradient
-        // gains support. Bound the guess by one current relaxed local update.
-        // This limits only the initial guess; every particle remains in the solve.
-        const double local_update =
-            relaxation * std::max(residual[i], 0.0) * geometry.inverse_diagonal()[i] / dt;
-        coefficients[i] = std::min(guess, local_update);
+        coefficients[i] = enabled && history.size() == coefficients.size()
+                              ? history[i] / (scale * p.density_ratio[i])
+                              : 0.0;
     });
 }
 template <int D>
@@ -130,10 +126,9 @@ ProjectionStats DfsphSolver<D>::solve_density(Particles<D> &p, const SphOperator
     density_residual(p, dt, residual, stats);
     stats.initial_mean = stats.final_mean;
 
-    warm_coefficients(p, geometry, residual, density_history_, dt, dt, settings_.relaxation,
-                      settings_.warm_start, coefficients);
+    warm_coefficients(p, density_history_, dt, settings_.warm_start, coefficients);
     auto accumulated = coefficients;
-    // Record only the bounded guess actually applied, not the stored history.
+    // Converted history is applied once, then refined by signed increments.
     geometry.apply_pressure(p, coefficients, reactions, PressureApplication::WarmStart);
     walls.constrain_velocity(p, dt, true, step);
     geometry.update_rates(p);
@@ -176,8 +171,7 @@ ProjectionStats DfsphSolver<D>::solve_divergence(Particles<D> &p, const SphOpera
     divergence_residual(p, dt, residual, stats);
     stats.initial_mean = stats.final_mean;
 
-    warm_coefficients(p, geometry, residual, divergence_history_, dt, 1.0, settings_.relaxation,
-                      settings_.warm_start, coefficients);
+    warm_coefficients(p, divergence_history_, 1.0, settings_.warm_start, coefficients);
     auto accumulated = coefficients;
     // This stage has its own ledger, including its actually applied warm guess.
     geometry.apply_pressure(p, coefficients, reactions, PressureApplication::WarmStart);

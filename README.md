@@ -440,14 +440,17 @@ depth. The example scene has 3,000 particles and enables adaptive timestepping. 
 from both spacing and display radius; smoothing length is half the support radius.
 
 Solver tolerances are **fractions, not percentages**. Density stopping measures the
-mean positive predicted relative density error. Divergence stopping measures mean
-positive `dt * density_rate / rest_density` over all fluid particles. These are not
+predicted relative density error. Divergence uses `dt * density_rate`, where the
+stored rate is already divided by rest density. Each stopping mean counts the
+absolute residual where accumulated pressure is active and only positive
+compression elsewhere, so excess warm pressure must also be released. These are not
 maximum-error guarantees or bounds on expansion. Maximum residuals and actual
 post-advection density are recorded independently. Sparse particles remain in both solves; a denominator floor limits singular local
 factors. The legacy exclusion-count output is always zero. Warm starts are enabled
 by default. Accumulated pressure can decrease without becoming negative; Jacobi
-relaxation defaults to 0.25 for the tested scenes. Warm guesses are bounded by
-current local demand, and convergence also checks release of active pressure.
+relaxation defaults to 0.25 for the tested scenes. Warm starts reuse the complete
+previous summed stiffness with timestep scaling, independently of current local
+compression; signed Jacobi increments release any pressure no longer needed.
 The numerical helpers document equation references, units, and normalization.
 Full Jacobi updates were unstable in the accumulated-pressure compression test;
 relaxation 0.25 is the tested default, not a universal convergence guarantee.
