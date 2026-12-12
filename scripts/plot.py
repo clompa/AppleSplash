@@ -54,30 +54,65 @@ for run_index, run in enumerate(args.runs):
         ax.legend(fontsize=9)
 fig.savefig(out / "diagnostics.png", dpi=160)
 plt.close(fig)
-# Initial and final particle views for a quick scene sanity check.
+# Initial/final snapshots are qualitative particle views, not reconstructed fluid
+# surfaces. Native 3D uses x/z horizontally and y vertically, matching the solver.
 for run in args.runs:
     with (run / "frames.csv").open() as stream:
         index = list(csv.DictReader(stream))
-    if not len(index):
+    if not index:
         continue
     config = json.loads((run / "config.json").read_text())
-    fig, axes = plt.subplots(1, 2, figsize=(12, 4), layout="constrained")
+    dimension = config.get("dimension", 2)
+    fig = plt.figure(figsize=(12, 5), layout="constrained")
+    axes = [fig.add_subplot(1, 2, k+1, projection="3d" if dimension == 3 else None)
+            for k in range(2)]
     for ax, entry in zip(axes, [index[0], index[-1]]):
         p = np.atleast_1d(np.genfromtxt(run / entry["file"], delimiter=",", names=True))
-        sc = ax.scatter(p["x"], p["y"], s=3, c=p["density_error"], cmap="coolwarm", vmin=-0.1, vmax=0.1)
-        tank = config["scene"]["tank"]; lo, hi = tank["min"], tank["max"]
-        ax.plot([lo[0], lo[0], hi[0], hi[0]], [hi[1], lo[1], lo[1], hi[1]], "k-")
-        # Use the frame's actual body poses; static historical runs use config.
-        lower, upper = np.array(lo, dtype=float), np.array(hi, dtype=float)
-        for obj in objects_at_frame(run, entry, config):
-            outline = object_outline(obj)
-            ax.add_patch(Polygon(outline, fill=False, edgecolor="darkorange"))
-            lower, upper = np.minimum(lower, outline.min(axis=0)), np.maximum(upper, outline.max(axis=0))
-        width, height = hi[0]-lo[0], hi[1]-lo[1]
-        ax.set_xlim(lower[0]-0.05*width, upper[0]+0.05*width)
-        ax.set_ylim(lower[1]-0.05*height, upper[1]+0.05*height)
-        outside = np.count_nonzero((p["x"]<lo[0]) | (p["x"]>hi[0]) | (p["y"]<lo[1]) | (p["y"]>hi[1]))
-        ax.set(aspect="equal", title=f'{run.name}: t={float(entry["time"]):.3f} s\n{outside} particles outside tank', xlabel="x [m]", ylabel="y [m]")
-    fig.colorbar(sc, ax=list(axes), label="Relative density error")
-    fig.savefig(out / f"{run.name}_particles.png", dpi=160); plt.close(fig)
+        tank = config["scene"]["tank"]
+        lo, hi = np.array(tank["min"]), np.array(tank["max"])
+        coordinates = np.column_stack([p[a] for a in ("x", "y", "z")[:dimension]])
+        outside = int(np.any((coordinates < lo) | (coordinates > hi), axis=1).sum())
+
+        if dimension == 3:
+            # A fixed tank view keeps the two snapshots comparable. The count
+            # reports particles outside the physical tank, including z crossings.
+            sc = ax.scatter(p["x"], p["z"], p["y"], s=3, c=p["density_error"],
+                            cmap="coolwarm", vmin=-0.1, vmax=0.1, depthshade=False)
+            vertices = np.array([[lo[0] if x == 0 else hi[0],
+                                  lo[1] if y == 0 else hi[1],
+                                  lo[2] if z == 0 else hi[2]]
+                                 for y in range(2) for x, z in ((0,0),(1,0),(1,1),(0,1))])
+            edges = [(k, (k+1)%4) for k in range(4)]
+            edges += [(a+4, b+4) for a, b in edges] + [(k, k+4) for k in range(4)]
+            for a, b in edges:
+                ax.plot(vertices[[a,b], 0], vertices[[a,b], 2], vertices[[a,b], 1],
+                        color="black", linewidth=0.7)
+
+            # Display order x,z,y is purely a plotting convention. Recorded
+            # positions and numerical axes remain x,y,z throughout the simulator.
+            size = hi-lo
+            for limit, axis in ((ax.set_xlim, 0), (ax.set_ylim, 2), (ax.set_zlim, 1)):
+                limit(lo[axis]-0.05*size[axis], hi[axis]+0.05*size[axis])
+            ax.set_box_aspect(size[[0,2,1]])
+            ax.set(xlabel="x [m]", ylabel="z [m]", zlabel="y [m]")
+            ax.view_init(elev=22, azim=40)
+        else:
+            # Preserve the physical object outlines and historical 2D plot layout.
+            sc = ax.scatter(p["x"], p["y"], s=3, c=p["density_error"], cmap="coolwarm",
+                            vmin=-0.1, vmax=0.1)
+            ax.plot([lo[0], lo[0], hi[0], hi[0]], [hi[1], lo[1], lo[1], hi[1]], "k-")
+            lower, upper = lo.astype(float), hi.astype(float)
+            for obj in objects_at_frame(run, entry, config):
+                outline = object_outline(obj)
+                ax.add_patch(Polygon(outline, fill=False, edgecolor="darkorange"))
+                lower = np.minimum(lower, outline.min(axis=0))
+                upper = np.maximum(upper, outline.max(axis=0))
+            size = hi-lo
+            ax.set_xlim(lower[0]-0.05*size[0], upper[0]+0.05*size[0])
+            ax.set_ylim(lower[1]-0.05*size[1], upper[1]+0.05*size[1])
+            ax.set(aspect="equal", xlabel="x [m]", ylabel="y [m]")
+        ax.set_title(f'{run.name}: t={float(entry["time"]):.3f} s\n{outside} particles outside tank')
+    fig.colorbar(sc, ax=axes, label="Relative density error", shrink=0.75)
+    fig.savefig(out / f"{run.name}_particles.png", dpi=160)
+    plt.close(fig)
 print(out)

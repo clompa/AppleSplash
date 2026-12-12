@@ -80,6 +80,10 @@ From `/home/clompa/spaces/AppleSplash/AppleSplash_3d`:
 ```bash
 ./scripts/build.sh
 python3 scripts/experiment.py run dam_break_3d --no-build
+./scripts/view_experiment.sh outputs/dam_break_3d/records
+./scripts/view_live.sh experiments/3d/dam_break_3d.json
+.venv/bin/python scripts/plot.py outputs/dam_break_3d/records \
+  --out outputs/dam_break_3d/analysis
 ```
 
 Each output ID must be new. For another run, use a new name and
@@ -87,6 +91,15 @@ Each output ID must be new. For another run, use a new name and
 executable, source/provenance, logs, status and records in that experiment folder.
 Check `records/metadata.json`: `parallel.backend` should be `OpenMP` and the
 thread limit should match your environment (four by default).
+
+The Polyscope viewer selects the dimension from the configuration or recorded
+config. In 3D, use orbit navigation to inspect native XYZ particles, velocity and
+scalar fields; tank boundary samples can be enabled separately. Live mode is not
+recorded. Replay advances saved frames per display refresh, not necessarily in
+real time. Snapshots use a simple Matplotlib 3D scatterplot with y up, a fixed tank
+view and a count of particles outside the full XYZ tank. No surface reconstruction
+or Blender stage is needed. The separate legacy `scripts/video.py` remains a 2D
+tool; this change does not extend its video export or the rendering pipeline.
 
 ## Fixed prepared 3D mesh
 
@@ -98,8 +111,12 @@ spacing/inset and startup density are not calibrated physical references.
 
 ```bash
 python3 scripts/experiment.py run fixed_sphere_3d --no-build
+./scripts/view_experiment.sh outputs/fixed_sphere_3d/records
+./scripts/view_live.sh experiments/3d/fixed_sphere_3d.json
 # Same scene with the prepared apple:
 python3 scripts/experiment.py run fixed_apple_3d --no-build
+./scripts/view_experiment.sh outputs/fixed_apple_3d/records
+./scripts/view_live.sh experiments/3d/fixed_apple_3d.json
 ```
 
 Add one `scene.objects` entry to a 3D experiment:
@@ -149,7 +166,10 @@ the combined tank/object samples and is independent of material density. Existin
 density and both pressure projections consume these samples without a new solver.
 Fluid-object handling uses Akinci pressure; no geometric runtime fallback is added.
 
-Recordings copy the used prepared
+In Polyscope's Structures panel, toggle `<id> physical mesh`, `<id> inset mesh`,
+and `<id> boundary samples` independently. The physical mesh starts visible;
+inset and sample points start hidden. Visibility choices survive frame changes.
+Tank samples have their own separate toggle. Recordings copy the used prepared
 files under `records/assets/` and use relative paths, so moving the complete
 `records/` folder preserves replay without the original preparation cache.
 
@@ -164,6 +184,8 @@ gravity and the opposite pressure impulses from both DFSPH stages. Run the apple
 
 ```bash
 python3 scripts/experiment.py run dynamic_apple_3d --no-build
+./scripts/view_experiment.sh outputs/dynamic_apple_3d/records
+./scripts/view_live.sh experiments/3d/dynamic_apple_3d.json
 ```
 
 The object accepts `motion: "static"`, `"kinematic"`, or `"dynamic"`, plus optional
