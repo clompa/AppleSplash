@@ -63,7 +63,8 @@
     "max_iterations": 2000,
     "warm_start": true,
     "divergence_correction": false,
-    "bulk_support_threshold": 0.95
+    "bulk_support_threshold": 0.95,
+    "warm_start_min_response": 0.001
   },
   "time": {
     "duration": 5,

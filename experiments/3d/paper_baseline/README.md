@@ -159,6 +159,7 @@ There are no mesh objects and no gate body; the dam block is released at t=0.
 | Minimum iterations | Density 2; divergence 1 when enabled | Paper algorithm minima |
 | Maximum iterations | 2000 per projection | Project ceiling; actual counts are measured |
 | Warm start | true | Same policy for both members of each pair |
+| Minimum response for warm history | 0.001, dimensionless R² times the unfloored constraint diagonal | Project safeguard; not a reported paper parameter |
 | Bulk support threshold | 0.95 | Diagnostic classification only |
 | Adaptive time | true | CFL-based policy |
 | Initial / minimum / maximum dt | 0.001 / 0.000001 / 0.004 s | Project limits; 4 ms is a ceiling |
@@ -192,30 +193,55 @@ four cases contain no prepared mesh assets.
 
 ### Lower-cost laptop cases
 
-Use the four configs in
-`/home/clompa/spaces/AppleSplash/AppleSplash_3d/experiments/3d/laptop_baseline/`
-for development. They preserve the physical tank/block dimensions, solver
-settings and durations above, but use fluid spacing 0.10 m, full support radius
+Use the five configs in
+`/home/clompa/spaces/AppleSplash/AppleSplash_3d/experiments/3d/baseline_short/`
+for development. They preserve the physical tank/block dimensions and solver
+settings above, but use fluid spacing 0.10 m, full support radius
 0.20 m and independently configured boundary spacing 0.10 m. The offset remains
 0.6 spacings (now 0.06 m). Tank samples and V_b are regenerated at runtime.
 
 | Experiment IDs | Fluid lattice | Particles | Duration |
 |---|---|---:|---:|
-| laptop_dam_div_on / laptop_dam_div_off | 20 x 20 x 20 | 8,000 | 1 s |
-| laptop_hydro_div_on / laptop_hydro_div_off | 16 x 20 x 16 | 5,120 | 5 s |
+| 01_short_dam_div_on / 02_short_dam_div_off | 20 x 20 x 20 | 8,000 | 6 s |
+| 03_short_hydro_div_on / 04_short_hydro_div_off | 16 x 20 x 16 | 5,120 | 5 s |
+| 05_short_hydro_div_on_xsph_off | 16 x 20 x 16 | 5,120 | 5 s |
+
+The fifth case matches `03_short_hydro_div_on` with XSPH disabled. Config names
+are numbered in the intended run order; existing historical output folders keep
+their original names.
 
 These are coarse development cases, not paper-resolution comparisons. Both
 members of each pair differ only in divergence correction. Keep the original
 large configs for later resolution checks; coarse results need not predict
 large-case iteration counts or fine surface behavior.
 
+The laptop dam duration is extended to six seconds because the original one-second
+check missed a spray-history instability at about 1.925 s. The original paper-count
+dam configs remain at one second. Both suites explicitly set
+`solver.warm_start_min_response=0.001`: only cached stiffness is discarded when
+`R² * (|G_i|² + sum_j |g_ij|²)` is too small. Pressure equations and participation
+remain unchanged. On the original failing trajectory ordinary initial bulk/wall
+response was at least 0.839, while the offending spray constraint dropped to
+zero, then about 2.1e-12 before neighbors returned. The cutoff identifies nearly
+unresponsive constraints; it is not a density or neighbor-count threshold.
+The dimensionless response is invariant under uniform scaling at a fixed
+kernel/spacing ratio; it is not guaranteed to have identical distributions for
+different kernels, support ratios or dimensions. Inspect the per-step
+`warm_start_history_resets` diagnostic when comparing these experiments.
+
+The six-second divergence-off validation also exposed a separate endpoint issue:
+its final remainder step is about 5.1 microseconds and adds about 36 kJ during
+density projection, after energy remained controlled through the preceding step
+at 5.999995 s. Convergence alone does not certify energy behavior. Keep this
+endpoint anomaly visible in comparisons; it needs a separate timestep investigation.
+
 From `/home/clompa/spaces/AppleSplash/AppleSplash_3d`, run e.g.:
 
 ```bash
-OMP_NUM_THREADS=4 OMP_DYNAMIC=FALSE python3 scripts/experiment.py run laptop_dam_div_on --no-build
+OMP_NUM_THREADS=4 OMP_DYNAMIC=FALSE python3 scripts/experiment.py run 01_short_dam_div_on --no-build
 ```
 
-The managed launcher owns `outputs/laptop_dam_div_on/`, including its frozen
+The managed launcher owns `outputs/01_short_dam_div_on/`, including its frozen
 inputs, executable, source and `records/`. Existing outputs are never overwritten.
 
 ### Original paper-count cases

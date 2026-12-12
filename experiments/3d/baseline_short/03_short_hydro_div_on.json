@@ -8,9 +8,9 @@
         0
       ],
       "max": [
-        6,
-        4,
-        2
+        1.6,
+        3,
+        1.6
       ]
     },
     "fluid_block": {
@@ -20,9 +20,9 @@
         0
       ],
       "max": [
+        1.6,
         2,
-        2,
-        2
+        1.6
       ]
     },
     "initial_velocity": [
@@ -43,7 +43,7 @@
   },
   "sampling": {
     "particle_spacing": 0.1,
-    "expected_particle_count": 8000
+    "expected_particle_count": 5120
   },
   "kernel": {
     "type": "cubic_spline_3d",
@@ -63,10 +63,11 @@
     "max_iterations": 2000,
     "warm_start": true,
     "divergence_correction": true,
-    "bulk_support_threshold": 0.95
+    "bulk_support_threshold": 0.95,
+    "warm_start_min_response": 0.001
   },
   "time": {
-    "duration": 1,
+    "duration": 5,
     "initial_dt": 0.001,
     "min_dt": 1e-06,
     "max_dt": 0.004,
@@ -74,7 +75,7 @@
     "adaptive": true
   },
   "output": {
-    "frame_interval": 0.05,
+    "frame_interval": 0.1,
     "write_frames": true
   }
 }
