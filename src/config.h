@@ -18,7 +18,7 @@ using Json = nlohmann::json;
  * the configured out-of-plane slice depth.
  * The JSON key "dimension" (default 2) must equal D.
  * Dimension-specific parts are helper functions in config.cpp (object parsing/checks/
- * JSON, the tank boundary sample budget). In 3D: no objects yet, no slice_depth (it is
+ * JSON, the tank boundary sample budget). In 3D: prepared triangle meshes, no slice_depth (it is
  * rejected and not written), default support radius 2 * spacing (4 * spacing in 2D),
  * default inward offset 0.6 * spacing (flat-wall value; 1.3 in 2D), default Jacobi
  * relaxation 0.5 (0.25 in 2D).
@@ -34,7 +34,7 @@ template <int D> struct Config {
     // Scene geometry and material properties.
     Box<D> tank = default_tank(), block = default_block();
     Vec<D> initial_velocity = Vec<D>::Zero(), gravity = default_gravity();
-    std::vector<ObjectConfig<D>> objects; // At most one object; 2D circle/rectangle only so far.
+    std::vector<ObjectConfig<D>> objects; // One optional object: 2D analytic shape or 3D prepared mesh.
     RigidContactSettings rigid_contact; // Object-tank only; no fluid-object fallback.
 
     // Sampling resolution and kernel support; support is distinct from particle spacing.
@@ -87,7 +87,7 @@ template <int D> struct Config {
     /**
      * @brief Apply known JSON sections to defaults, reject unknown keys, and validate.
      */
-    static Config parse(const Json &j);
+    static Config parse(const Json &j, const std::filesystem::path &base_directory = {});
 
     /**
      * @brief Reject invalid geometry, numerical scales, counts, and iteration/time limits.

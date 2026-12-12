@@ -1,4 +1,5 @@
 #include "rigid_geometry.h"
+#include "mesh_geometry.h"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -72,6 +73,10 @@ bool object_penetrates_segment(const ObjectConfig<2> &object, const Vec2 &a, con
     return enter < leave;
 }
 
+bool object_distance_below(const Vec2 &point, const ObjectConfig<2> &object, double threshold) {
+    return object_distance(point, object) < threshold;
+}
+
 Positions2 body_outline(const RigidBody2D &body) {
     Positions2 local;
     if (body.shape == BodyShape::Rectangle) {
@@ -88,25 +93,35 @@ Positions2 body_outline(const RigidBody2D &body) {
     return local;
 }
 
-namespace {
-[[noreturn]] void no_3d_objects(const char *what) {
-    throw std::logic_error(std::string(what) + ": 3D objects are not implemented yet");
-}
-} // namespace
-
 Vec3 rotate_to_world(const RigidBody3D &body, const Vec3 &local) {
     // Like the 2D angle == 0 shortcut: an unrotated body (the tank) keeps exact coordinates.
     if (body.orientation.coeffs() == Eigen::Quaterniond::Identity().coeffs())
         return local;
     return body.orientation * local;
 }
-void advance_kinematic(RigidBody3D &, const RigidBody3D &, double) {
-    no_3d_objects("advance_kinematic");
+void advance_kinematic(RigidBody3D &body, const RigidBody3D &initial, double time) {
+    body.position = initial.position + time * initial.linear_velocity;
+    // Angular velocity is WORLD-frame: the accumulated rotation multiplies the
+    // initial orientation on the LEFT. Evaluate absolute time to avoid drift.
+    const double speed = initial.angular_velocity.norm();
+    body.orientation = initial.orientation;
+    if (speed > 0) {
+        const Eigen::Quaterniond delta(Eigen::AngleAxisd(time * speed, initial.angular_velocity / speed));
+        body.orientation = (delta * initial.orientation).normalized();
+    }
 }
-ObjectConfig<3> object_at_pose(ObjectConfig<3>, const RigidBody3D &) {
-    no_3d_objects("object_at_pose");
+ObjectConfig<3> object_at_pose(ObjectConfig<3> object, const RigidBody3D &body) {
+    object.position = body.position;
+    object.orientation = body.orientation;
+    return object;
 }
-double object_distance(const Vec3 &, const ObjectConfig<3> &) {
-    no_3d_objects("object_distance");
+double object_distance(const Vec3 &point, const ObjectConfig<3> &object) {
+    // R is orthogonal: inverse-rotate the query, preserving Euclidean distance.
+    const Vec3 local = object.orientation.conjugate() * (point - object.position);
+    return mesh_distance(*object.asset, local);
+}
+bool object_distance_below(const Vec3 &point, const ObjectConfig<3> &object, double threshold) {
+    const Vec3 local = object.orientation.conjugate() * (point - object.position);
+    return mesh_distance_below(*object.asset, local, threshold);
 }
 } // namespace apple

@@ -1,5 +1,6 @@
 #pragma once
 #include "rigid_body.h"
+#include "mesh_asset.h"
 #include <string>
 
 namespace apple {
@@ -26,17 +27,23 @@ template <> struct ObjectConfig<2> {
     Vec2 size{0.0, 0.0}; // Full rectangle dimensions [m]; radius is circle-only.
 };
 
-/** 3D objects are not supported yet: Config<3> rejects any object. This struct holds
- * only the fields that dimension-generic code refers to, so that code compiles for
- * D = 3. The full 3D object (orientation, velocities, density, shapes) is defined
- * together with 3D rigid dynamics.
+/** 3D prepared mesh. Position is the physical COM in world metres;
+ * orientation maps body-local coordinates into world coordinates.
+ * Density scales the asset's reference mass and full COM inertia tensor.
+ * Velocities are world-frame initial conditions, or constant prescribed rates.
  */
 template <> struct ObjectConfig<3> {
     std::string id;
-    BodyShape shape = BodyShape::Circle;
+    BodyShape shape = BodyShape::Mesh;
     BodyMotion motion = BodyMotion::Static;
     Vec3 position = Vec3::Zero();
-    double radius = 0.0;
+    Eigen::Quaterniond orientation = Eigen::Quaterniond::Identity();
+    Vec3 linear_velocity = Vec3::Zero();
+    Vec3 angular_velocity = Vec3::Zero();
+    double density = 0;
+    // Immutable geometry is loaded once and shared by scene/config copies.
+    std::shared_ptr<const MeshAsset> asset;
+    double radius = 0.0; // Retained generic fields; mesh geometry is authoritative.
     Vec3 size = Vec3::Zero();
 };
 } // namespace apple

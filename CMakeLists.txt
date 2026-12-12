@@ -29,10 +29,14 @@ if(NOT EXISTS "${JSON_INCLUDE_DIR}/nlohmann/json.hpp")
 endif()
 include(cmake/Bullet.cmake)
 add_library(apple_sim
+  src/mesh_asset.cpp
+  src/mesh_geometry.cpp
   src/config.cpp
   src/pressure_reactions.cpp
   src/rigid_mass.cpp
+  src/rigid_frame_3d.cpp
   src/bullet_rigid_world.cpp
+  src/bullet_rigid_world_3d.cpp
   src/rigid_geometry.cpp
   src/scene_initialization.cpp
   src/neighbors.cpp
@@ -47,7 +51,8 @@ add_library(apple_sim
 )
 target_include_directories(apple_sim PUBLIC src)
 target_include_directories(apple_sim SYSTEM PUBLIC "${JSON_INCLUDE_DIR}")
-target_link_libraries(apple_sim PUBLIC apple_eigen PRIVATE apple_bullet)
+find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+target_link_libraries(apple_sim PUBLIC apple_eigen PRIVATE apple_bullet OpenSSL::Crypto)
 if(APPLE_ENABLE_OPENMP)
   find_package(OpenMP REQUIRED COMPONENTS CXX)
   target_link_libraries(apple_sim PUBLIC OpenMP::OpenMP_CXX)
@@ -65,6 +70,12 @@ add_executable(boundary_profile apps/boundary_profile.cpp)
 target_link_libraries(boundary_profile PRIVATE apple_sim)
 include(CTest)
 if(BUILD_TESTING)
+  add_executable(rigid_3d_tests tests/rigid_3d.cpp)
+  target_link_libraries(rigid_3d_tests PRIVATE apple_sim)
+  add_test(NAME rigid_3d COMMAND rigid_3d_tests)
+  add_executable(mesh_asset_tests tests/mesh_asset.cpp)
+  target_link_libraries(mesh_asset_tests PRIVATE apple_sim OpenSSL::Crypto)
+  add_test(NAME mesh_asset COMMAND mesh_asset_tests)
   add_executable(boundary_velocity_refresh_tests tests/boundary_velocity_refresh.cpp)
   target_link_libraries(boundary_velocity_refresh_tests PRIVATE apple_sim)
   add_test(NAME boundary_velocity_refresh COMMAND boundary_velocity_refresh_tests)

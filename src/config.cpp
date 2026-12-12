@@ -69,9 +69,9 @@ std::size_t count(double length, double spacing) {
 }
 
 /** Parse physical geometry and initial motion; reject unsupported fields per shape.
- * Dimension-specific: only the 2D version (circle/rectangle) exists so far. */
-template <int D> ObjectConfig<D> parse_object(const Json &j);
-template <> ObjectConfig<2> parse_object<2>(const Json &j) {
+ * 2D uses analytic shapes; 3D imports a prepared physical triangle mesh. */
+template <int D> ObjectConfig<D> parse_object(const Json &j, const std::filesystem::path &base);
+template <> ObjectConfig<2> parse_object<2>(const Json &j, const std::filesystem::path &) {
     const auto shape = j.at("shape").get<std::string>();
     const auto motion = j.value("motion", "static");
     if (shape != "circle" && shape != "rectangle")
@@ -104,15 +104,52 @@ template <> ObjectConfig<2> parse_object<2>(const Json &j) {
     return object;
 }
 
-template <> ObjectConfig<3> parse_object<3>(const Json &) {
-    throw std::runtime_error("3D objects are not supported yet: scene.objects must be empty");
+/** Mesh paths belong to the experiment file's directory, never the terminal's
+ * working directory. A JSON-only parse may supply its base directory explicitly.
+ */
+template <> ObjectConfig<3> parse_object<3>(const Json &j, const std::filesystem::path &base) {
+    keys(j, {"id", "shape", "asset", "motion", "position", "orientation", "density",
+             "linear_velocity", "angular_velocity"});
+    if (j.at("shape") != "mesh")
+        throw std::runtime_error("3D objects require shape=mesh with a prepared asset");
+    const auto motion = j.value("motion", "static");
+    if (motion != "static" && motion != "kinematic" && motion != "dynamic")
+        throw std::runtime_error("Supported object motion is static, kinematic or dynamic");
+    ObjectConfig<3> object;
+    object.motion = motion == "static" ? BodyMotion::Static :
+                    motion == "kinematic" ? BodyMotion::Kinematic : BodyMotion::Dynamic;
+    object.id = j.at("id").get<std::string>();
+    object.position = parse_vector<3>(j.at("position"));
+    object.density = j.at("density").get<double>();
+    if (j.contains("linear_velocity"))
+        object.linear_velocity = parse_vector<3>(j.at("linear_velocity"));
+    if (j.contains("angular_velocity"))
+        object.angular_velocity = parse_vector<3>(j.at("angular_velocity"));
+    if (j.contains("orientation")) {
+        const auto &q = j.at("orientation");
+        if (!q.is_array() || q.size() != 4)
+            throw std::runtime_error("orientation must be [w,x,y,z]");
+        object.orientation = Eigen::Quaterniond(q[0].get<double>(), q[1].get<double>(),
+                                                q[2].get<double>(), q[3].get<double>());
+    }
+
+    // Geometry and samples are already in metres and centered at physical COM.
+    // Their scale and inset are immutable asset properties, not runtime options.
+    const auto path = std::filesystem::path(j.at("asset").get<std::string>());
+    object.asset = load_mesh_asset(path.is_absolute() ? path : base / path);
+    object.size = object.asset->bounds.max - object.asset->bounds.min;
+    for (const auto &x : object.asset->physical.vertices)
+        object.radius = std::max(object.radius, x.norm());
+    return object;
 }
 
 void require(bool condition, const char *message) {
     if (!condition)
         throw std::runtime_error(message);
 }
-bool positive(double v) { return std::isfinite(v) && v > 0.0; }
+bool positive(double v) {
+    return std::isfinite(v) && v > 0.0;
+}
 
 /** Tank boundary sample intervals, bounded before any allocation.
  * Dimension-specific: 2D counts the bottom edge and the two side edges. */
@@ -178,28 +215,74 @@ void validate_object(const ObjectConfig<2> &object, const Config<2> &config,
             "Initial object penetrates a finite tank wall");
 }
 
-void validate_object(const ObjectConfig<3> &, const Config<3> &, double &) {
-    throw std::runtime_error("3D objects are not supported yet: scene.objects must be empty");
+/** Check the physical mesh's initial pose and motion before building Bullet.
+ * It may extend above the open rim; later solid contacts use a separate hull.
+ */
+void validate_object(const ObjectConfig<3> &object, const Config<3> &config, double &count) {
+    require(!object.id.empty() && object.id != "tank", "Mesh object needs a non-tank ID");
+    require(object.shape == BodyShape::Mesh && bool(object.asset), "3D requires a loaded mesh asset");
+    require(object.motion == BodyMotion::Static || object.motion == BodyMotion::Kinematic ||
+                object.motion == BodyMotion::Dynamic, "Unsupported object motion");
+    require(object.linear_velocity.allFinite() && object.angular_velocity.allFinite(),
+            "Non-finite object velocity");
+    require(object.motion != BodyMotion::Static ||
+                (object.linear_velocity.isZero(0.0) && object.angular_velocity.isZero(0.0)),
+            "Static objects require zero linear and angular velocities");
+    require(object.position.allFinite() && object.orientation.coeffs().allFinite() &&
+                std::abs(object.orientation.norm() - 1.0) <= 1e-10,
+            "Mesh pose needs finite position and unit quaternion");
+
+    // The kernel controls numerical support; density controls physical mass.
+    // Neither is allowed to silently change the prepared object's geometry.
+    require(positive(object.density), "Object density must be finite and positive");
+    require(object.asset->sample_spacing <= config.support_radius,
+            "Prepared boundary spacing exceeds the experiment kernel support");
+    const double ratio = object.density / object.asset->reference_density;
+    const Eigen::Matrix3d inertia = ratio * object.asset->reference_inertia;
+    require(positive(ratio * object.asset->reference_mass) && inertia.allFinite() &&
+                (inertia.diagonal().array() > 0).all(),
+            "Object mass/inertia scaling overflowed or underflowed");
+
+    // Check transformed physical vertices, rather than the inset or sample cloud.
+    for (const auto &local : object.asset->physical.vertices) {
+        const Vec3 x = object.position + object.orientation * local;
+        require(x.y() >= config.tank.min.y() && x.x() >= config.tank.min.x() &&
+                    x.x() <= config.tank.max.x() && x.z() >= config.tank.min.z() &&
+                    x.z() <= config.tank.max.z(),
+                "Initial mesh intersects the floor/side wall bounds");
+    }
+    count += object.asset->samples.size();
 }
 
 /** Rerunnable JSON description of one 2D object. */
 Json object_json(const ObjectConfig<2> &object) {
-    Json definition = {
-        {"id", object.id},
-        {"shape", object.shape == BodyShape::Circle ? "circle" : "rectangle"},
-        {"motion", motion_name(object.motion)},
-        {"position", json_array(object.position)}, {"density", object.density},
-        {"angle", object.angle}, {"linear_velocity", json_array(object.linear_velocity)},
-        {"angular_velocity", object.angular_velocity}};
+    Json definition = {{"id", object.id},
+                       {"shape", object.shape == BodyShape::Circle ? "circle" : "rectangle"},
+                       {"motion", motion_name(object.motion)},
+                       {"position", json_array(object.position)},
+                       {"density", object.density},
+                       {"angle", object.angle},
+                       {"linear_velocity", json_array(object.linear_velocity)},
+                       {"angular_velocity", object.angular_velocity}};
     if (object.shape == BodyShape::Circle)
         definition["radius"] = object.radius;
     else
         definition["size"] = json_array(object.size);
     return definition;
 }
-Json object_json(const ObjectConfig<3> &) {
-    throw std::logic_error("object_json: 3D objects are not implemented yet");
+Json object_json(const ObjectConfig<3> &object) {
+    const auto &q = object.orientation;
+    return {{"id", object.id},
+            {"shape", "mesh"},
+            {"motion", motion_name(object.motion)},
+            {"asset", object.asset->metadata_path.string()},
+            {"position", json_array(object.position)},
+            {"orientation", {q.w(), q.x(), q.y(), q.z()}},
+            {"density", object.density},
+            {"linear_velocity", json_array(object.linear_velocity)},
+            {"angular_velocity", json_array(object.angular_velocity)}};
 }
+
 } // namespace
 
 int config_dimension(const std::filesystem::path &path) {
@@ -226,13 +309,14 @@ template <int D> Config<D> Config<D>::load(const std::filesystem::path &path) {
         throw std::runtime_error("Cannot open config: " + path.string());
     Json j;
     in >> j;
-    return parse(j);
+    return parse(j, std::filesystem::absolute(path).parent_path());
 }
 
 /**
  * @brief Resolve optional sections against defaults, then validate the complete scene.
  */
-template <int D> Config<D> Config<D>::parse(const Json &input) {
+template <int D>
+Config<D> Config<D>::parse(const Json &input, const std::filesystem::path &base_directory) {
     keys(input, {"dimension", "scene", "fluid", "sampling", "kernel", "boundaries", "solver", "time",
                  "output", "rigid_contact"});
     Config config;
@@ -266,7 +350,7 @@ template <int D> Config<D> Config<D>::parse(const Json &input) {
             if (!objects.is_array() || objects.size() > 1)
                 throw std::runtime_error("scene.objects must be an array with at most one object");
             for (const auto &object : objects)
-                config.objects.push_back(parse_object<D>(object));
+                config.objects.push_back(parse_object<D>(object, base_directory));
         }
     }
 

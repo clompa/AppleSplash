@@ -17,7 +17,10 @@ double choose_timestep(const Config<D> &config, const Particles<D> &particles, d
     for (const auto &body : bodies) {
         if (body.motion == BodyMotion::Static)
             continue;
-        const double radius = body.shape == BodyShape::Circle ? body.radius : 0.5 * body.size.norm();
+        // Mesh radius is measured about its COM; half a box diagonal can be too
+        // small when an asymmetric body's COM is away from its box center.
+        const double radius = body.shape == BodyShape::Circle || body.shape == BodyShape::Mesh ?
+            body.radius : 0.5 * body.size.norm();
         // |omega|: std::abs in 2D, the vector norm in 3D. |omega|² equals omega*omega
         // bitwise in 2D, since std::abs only clears the sign bit.
         const double spin = magnitude(body.angular_velocity);

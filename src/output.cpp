@@ -94,6 +94,7 @@ void read_body_pose(const Json &record, RigidBody3D &body) {
     body.linear_velocity = read_vector<3>(record.at("linear_velocity"));
     body.angular_velocity = read_vector<3>(record.at("angular_velocity"));
     if (!body.position.allFinite() || !body.orientation.coeffs().allFinite() ||
+        std::abs(body.orientation.norm() - 1.0) > 1e-8 ||
         !body.linear_velocity.allFinite() || !body.angular_velocity.allFinite())
         throw std::runtime_error("Non-finite recorded body state");
 }
@@ -178,9 +179,12 @@ template <int D> void append_object_diagnostics(Json &values, const Simulation<D
     std::size_t inside = 0;
     double depth = 0;
     for (const auto &x : sim.particles().position) {
-        const double distance = object_distance(x, object);
-        if (distance < 0) ++inside;
-        depth = std::max(depth, -distance);
+        // Outside centers need containment only. Compute a physical penetration
+        // depth for interior centers, using the same exact triangle distance.
+        if (object_distance_below(x, object, 0.0)) {
+            ++inside;
+            depth = std::max(depth, -object_distance(x, object));
+        }
     }
 
     // Count/depth are endpoint diagnostics, NOT a proof of continuous containment.
@@ -526,7 +530,22 @@ Recorder<D>::Recorder(const std::filesystem::path &directory, const Simulation<D
     frames_ << std::setprecision(17) << "time,file\n";
 
     // Preserve resolved parameters and build provenance alongside the trajectory.
-    std::ofstream(directory_ / "config.json") << sim.config().json().dump(2) << '\n';
+    Json saved_config = sim.config().json();
+    if constexpr (D == 3) {
+        // Freeze the used asset alongside the trajectory. Recorded relative paths
+        // remain valid when replaying or moving the WHOLE recording directory.
+        for (std::size_t id = 0; id < sim.config().objects.size(); ++id) {
+            const auto &asset = *sim.config().objects[id].asset;
+            const auto relative = std::filesystem::path("assets") / asset.preparation_id;
+            // Several objects may reuse one prepared asset with different poses.
+            // Their geometry is identical, so freeze it once per preparation ID.
+            if (!std::filesystem::exists(directory_ / relative))
+                copy_mesh_asset(asset, directory_ / relative);
+            saved_config["scene"]["objects"][id]["asset"] =
+                (relative / "metadata.json").generic_string();
+        }
+    }
+    std::ofstream(directory_ / "config.json") << saved_config.dump(2) << '\n';
     Json metadata = {{"source_commit_at_configure", APPLE_REV},
                      {"compiler", APPLE_COMPILER},
                      {"build_type", APPLE_BUILD_TYPE},
@@ -574,13 +593,29 @@ Recorder<D>::Recorder(const std::filesystem::path &directory, const Simulation<D
         metadata["coupling"] = "boundary motion prescribed; reaction impulses recorded only";
         metadata["energy_scope"] = "historical energy fields: fluid only; coupled_*: fluid + dynamic bodies";
     }
+    if constexpr (D == 3) {
+        metadata["mesh_assets"] = Json::array();
+        for (const auto &object : sim.config().objects)
+            metadata["mesh_assets"].push_back({{"id", object.id},
+                {"preparation_id", object.asset->preparation_id},
+                {"physical_volume_m3", object.asset->physical_volume},
+                {"sample_count", object.asset->samples.size()},
+                {"sample_spacing_m", object.asset->sample_spacing},
+                {"inward_offset_m", object.asset->inward_offset},
+                {"physical_geometry", "closed prepared triangle mesh in original COM axes"},
+                {"collision_geometry", "convex hull of physical vertices plus Bullet margin"},
+                {"mass_property_geometry", "original physical solid, not collision hull"}});
+    }
     metadata["pressure_reactions_file"] = "pressure_reactions.jsonl";
     metadata["rigid_contact"] = sim.config().json().at("rigid_contact");
     if constexpr (D == 2)
         metadata["rigid_backend"] = {{"name", "Bullet"}, {"version", "3.24"},
             {"precision", "double"}, {"dimensions", "planar XY; angular Z"}};
-    else // 3D: only the static tank so far (StaticRigidWorld); Bullet 3D comes later.
-        metadata["rigid_backend"] = {{"name", "none (static tank only)"}, {"dimensions", "3D"}};
+    else
+        metadata["rigid_backend"] = {{"name", "Bullet"}, {"version", "3.24"},
+            {"precision", "double"}, {"dimensions", "spatial XYZ"},
+            {"inertia_frame", "internal principal axes; snapshots retain original asset axes"},
+            {"gyroscopic_model", "Bullet implicit body-frame gyroscopic force"}};
     metadata["rigid_contact"]["friction"] = 0.0;
     metadata["rigid_contact"]["resolved_collision_margin"] = rigid_collision_margin(sim.config().rigid_contact, sim.config().spacing);
     metadata["rigid_contact"]["resolved_wall_thickness"] = rigid_wall_thickness(sim.config().rigid_contact, sim.config().spacing);
@@ -591,6 +626,13 @@ Recorder<D>::Recorder(const std::filesystem::path &directory, const Simulation<D
     metadata["rigid_contact"]["completion_criterion"] = "finite planar engine state; constraint convergence is not independently certified";
     // Contact points and work describe applied manifold impulses at solid substeps.
     metadata["rigid_contact"]["event_semantics"] = "substep-end time; manifold body point and pre-integration origin; point velocities bracket substep; work sums applied normal impulses";
+    if constexpr (D == 3) {
+        // Contact approximations belong to the solid engine. Fluid interaction
+        // still uses the unchanged physical mesh and prepared Akinci samples.
+        metadata["rigid_contact"]["model"] = "physical-vertex convex hull versus five finite outward-thickness wall boxes";
+        metadata["rigid_contact"]["completion_criterion"] = "finite spatial engine state; constraint convergence is not independently certified";
+        metadata["rigid_contact"]["work_scope"] = "normal-impulse work at substep-start inertia; excludes gyroscopic integration and split positional stabilization";
+    }
     metadata["rigid_contacts_file"] = "rigid_contacts.jsonl";
     metadata["fluid_object_contact"] = "Akinci pressure only; no geometric fluid-object fallback or friction";
     metadata["fluid_object_entry_measurement"] = "outside-to-inside physical-center endpoints; not all swept crossings";
@@ -827,7 +869,7 @@ template <int D> Json Recorder<D>::finish(const Simulation<D> &sim, const std::s
         j["rigid_contact_last_attempt_step_completed"] = sim.stats().rigid_contact.step_completed;
         j["rigid_contact_last_attempt_max_penetration"] = sim.stats().rigid_contact.max_penetration;
         j["rigid_contact_last_attempt_substeps"] = sim.stats().rigid_contact.substeps;
-        j["rigid_backend"] = D == 2 ? "Bullet 3.24 (double, planar)" : "none (static tank only)";
+        j["rigid_backend"] = D == 2 ? "Bullet 3.24 (double, planar)" : "Bullet 3.24 (double, spatial)";
         j["rigid_contact_completion_criterion"] = "finite state; not certified constraint convergence";
         j["rigid_contact_max_penetration"] = max_rigid_penetration_;
         j["rigid_contact_kinetic_change"] = rigid_contact_work_;

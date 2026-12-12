@@ -9,7 +9,7 @@ namespace apple {
 
 /** Output in D dimensions. Vector quantities get one CSV column per axis (suffix _x, _y
  * and in 3D _z); 2D files are unchanged. Body poses and angular quantities go through
- * dimension-specific helpers in output.cpp, so only D = 2 is compiled for now.
+ * dimension-specific helpers in output.cpp (angles in 2D, quaternions in 3D).
  */
 
 /**

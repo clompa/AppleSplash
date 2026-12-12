@@ -123,7 +123,7 @@ void config_test() {
     rejects(with([](Json &b) {
                 b["scene"]["objects"] = Json::array({{{"id", "ball"}, {"shape", "circle"}}});
             }),
-            "objects rejected in 3D (not implemented yet)");
+            "2D analytic circle rejected in 3D");
     rejects(with([](Json &b) { b["kernel"]["type"] = "cubic_spline_2d"; }), "2D kernel rejected");
     rejects(with([](Json &b) { b["scene"]["tank"]["max"] = {0.2, 0.3}; }),
             "2-component vector rejected in 3D");

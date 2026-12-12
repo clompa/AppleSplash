@@ -11,36 +11,14 @@ namespace apple {
 template <int D> struct Config;
 class BulletRigidWorld;
 
-/** Stand-in "engine" for scenes whose bodies are all static (in 3D for now: the tank).
- * It returns the bodies unchanged. SceneBoundaries never steps a static-only scene, so
- * apply_pressure/step are unreachable; they throw rather than silently do nothing.
- */
-template <int D> class StaticRigidWorld {
-  public:
-    StaticRigidWorld(const Config<D> &, const std::vector<RigidBody<D>> &bodies)
-        : bodies_(bodies) {
-        for (const auto &body : bodies)
-            if (body.motion != BodyMotion::Static)
-                throw std::logic_error("StaticRigidWorld only holds static bodies");
-    }
-    std::vector<RigidBody<D>> snapshot() const { return bodies_; }
-    void apply_pressure(const PressureReactions<D> &, const PressureReactions<D> &) {
-        throw std::logic_error("StaticRigidWorld cannot move bodies");
-    }
-    void step(double, RigidContactStats<D> &) {
-        throw std::logic_error("StaticRigidWorld cannot move bodies");
-    }
+class BulletRigidWorld3D;
 
-  private:
-    std::vector<RigidBody<D>> bodies_;
-};
-
-/** The rigid-body engine adapter used in dimension D: Bullet's planar setup in 2D.
- * 3D has only the static tank for now; a Bullet 3D adapter replaces this later.
+/** Dimension-specific mechanics, selected at compile time. The shared boundary
+ * owner exchanges only rigid snapshots and pressure impulse ledgers.
  */
 template <int D> struct RigidWorldOf;
 template <> struct RigidWorldOf<2> { using type = BulletRigidWorld; };
-template <> struct RigidWorldOf<3> { using type = StaticRigidWorld<3>; };
+template <> struct RigidWorldOf<3> { using type = BulletRigidWorld3D; };
 
 /** Shared sample data, indexed by stable sample ID; all arrays have equal size.
  * Body-local positions remain fixed on a rigid body. World positions/velocities
@@ -59,7 +37,7 @@ template <int D> struct BoundarySamples {
 /** SPH sample owner and read-only rigid snapshots, in D dimensions. Shapes determine
  * local geometry; normalization and all fluid pressure operators use one combined
  * sample set. Shape sampling, rotation and the rigid engine are dimension-specific
- * helpers; in 3D only the static tank exists so far.
+ * helpers; both dimensions support static, prescribed and dynamic bodies.
  */
 template <int D> class SceneBoundaries {
   public:

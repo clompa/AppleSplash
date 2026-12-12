@@ -133,7 +133,9 @@ Positions3 sample_tank_surface(const Vec3 &size, double max_spacing, double offs
     return samples;
 }
 
-Positions3 sample_object_surface(const ObjectConfig<3> &, double, double) {
-    throw std::logic_error("sample_object_surface: 3D objects are not implemented yet");
+Positions3 sample_object_surface(const ObjectConfig<3> &object, double, double) {
+    // Prepared coordinates already contain the object's own inset and spacing.
+    // The tank's sampling parameters must not offset or resample them again.
+    return object.asset->samples;
 }
 } // namespace apple

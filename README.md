@@ -90,8 +90,9 @@ team. Run metadata records the backend and runtime thread limit; provenance
 records the CMake option and optimization flags. Temporary phase-timing tools
 are under `/home/clompa/spaces/AppleSplash/AppleSplash_openmp/artifacts/profiling/`.
 
-Requirements: CMake 3.18+, a C++17 compiler, Eigen, Bullet 3.24 with its
-double-precision libraries, and network access on the first build to obtain the pinned nlohmann/json header. No graphics libraries are needed
+Requirements: CMake 3.18+, a C++17 compiler, Eigen, OpenSSL Crypto development headers
+(`libssl-dev` on Debian/Ubuntu), Bullet 3.24 with its double-precision libraries,
+and network access on the first build to obtain the pinned nlohmann/json header. No graphics libraries are needed
 for the headless simulator.
 
 ```bash

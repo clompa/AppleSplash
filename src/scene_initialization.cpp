@@ -11,9 +11,13 @@ bool initial_fluid_position_allowed(const Vec<D> &position, const Config<D> &con
     for (const auto &object : config.objects) {
         // Keep the original circle comparison exactly; rectangles use distance to
         // the rotated physical faces/corners, with the same half-cell clearance.
-        const bool excluded = object.shape == BodyShape::Circle ?
-            (position - object.position).norm() < object.radius + 0.5 * config.spacing :
-            object_distance(position, object) < 0.5 * config.spacing;
+        bool excluded;
+        if constexpr (D == 2)
+            excluded = object.shape == BodyShape::Circle ?
+                (position - object.position).norm() < object.radius + 0.5 * config.spacing :
+                object_distance(position, object) < 0.5 * config.spacing;
+        else
+            excluded = object_distance_below(position, object, 0.5 * config.spacing);
         if (excluded)
             return false;
     }
@@ -64,7 +68,7 @@ template <int D> std::size_t initial_fluid_count(const Config<D> &config) {
     return count;
 }
 
-// Explicit instantiation for both dimensions (3D configs have no objects yet).
+// Both dimensions share lattice traversal and physical-surface clearance.
 template bool initial_fluid_position_allowed<2>(const Vec<2> &, const Config<2> &);
 template Positions<2> sample_initial_fluid<2>(const Config<2> &);
 template std::size_t initial_fluid_count<2>(const Config<2> &);

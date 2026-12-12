@@ -1,5 +1,6 @@
 #include "boundaries.h"
 #include "bullet_rigid_world.h"
+#include "bullet_rigid_world_3d.h"
 #include "boundary_sampling.h"
 #include "boundary_volume.h"
 #include "config.h"
@@ -18,7 +19,7 @@ SceneBoundaries<D>::SceneBoundaries(const Config<D> &config)
     append_body(tank, sample_tank_surface(Vec<D>(config.tank.max - config.tank.min),
                                           config.boundary_spacing, config.boundary_offset()));
 
-    // Analytic shapes use their physical center as local origin. Geometry selects
+    // Objects use their physical COM as local origin. Geometry selects
     // samples; the SPH operators do not branch on shape or corner type.
     // initial_body and sample_object_surface are the dimension-specific helpers.
     for (const auto &object : config.objects)
@@ -115,7 +116,7 @@ bool SceneBoundaries<D>::finish_dynamics(const PressureReactions<D> &density,
     return true;
 }
 
-// Explicit instantiation for both dimensions (3D: tank only, see StaticRigidWorld).
+// Both dimensions use the same sample/coupling flow with their Bullet adapter.
 template class SceneBoundaries<2>;
 template class SceneBoundaries<3>;
 

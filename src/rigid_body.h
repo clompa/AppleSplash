@@ -5,7 +5,7 @@
 namespace apple {
 /** Only dynamic bodies respond to gravity and fluid impulses. */
 enum class BodyMotion { Static, Kinematic, Dynamic };
-enum class BodyShape { Tank, Circle, Rectangle };
+enum class BodyShape { Tank, Circle, Rectangle, Mesh };
 
 /** One spelling shared by config serialization, metadata and viewer labels. */
 inline const char *motion_name(BodyMotion motion) {
@@ -21,7 +21,7 @@ inline const char *motion_name(BodyMotion motion) {
  * angle in 2D but a rotation in 3D), so each dimension has its own definition
  * (an "explicit specialization"). Generic code only uses the members both share:
  * position, motion, shape, id, radius, size, linear_velocity, angular_velocity
- * (an Angular<D>), mass. RigidBody<3> is defined when 3D bodies are added.
+ * (an Angular<D>), mass.
  */
 template <int D> struct RigidBody;
 
@@ -51,7 +51,7 @@ using RigidBody2D = RigidBody<2>;
  * quaternion rotating body-local vectors into the world frame (identity = unrotated).
  * Angular velocity is a world-frame vector [rad/s]; inertia is the body-frame tensor
  * about the center of mass [kg*m²] (world tensor = R * inertia * R^T).
- * For now only the static tank uses it; 3D objects come with 3D rigid dynamics.
+ * Bullet snapshots are converted back from its internal principal inertia axes.
  */
 template <> struct RigidBody<3> {
     Vec3 position = Vec3::Zero();
@@ -59,8 +59,8 @@ template <> struct RigidBody<3> {
     BodyMotion motion = BodyMotion::Static;
     std::string id = "tank";
     BodyShape shape = BodyShape::Tank;
-    double radius = 0.0;          // Physical sphere radius [m]; unused for the tank.
-    Vec3 size = Vec3::Zero();     // Full box dimensions [m], for boxes only.
+    double radius = 0.0;          // Mesh bounding radius [m]; not its collider.
+    Vec3 size = Vec3::Zero();     // Mesh-local bounding-box dimensions [m].
     Vec3 linear_velocity = Vec3::Zero();
     Vec3 angular_velocity = Vec3::Zero();
     double mass = 0.0;

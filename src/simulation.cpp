@@ -92,7 +92,7 @@ template <int D> void Simulation<D>::step() {
     if (!config_.objects.empty()) {
         const auto object = object_at_pose(config_.objects[0], boundaries_.bodies()[1]);
         for (std::size_t i = 0; i < particles_.position.size(); ++i)
-            initially_inside[i] = object_distance(particles_.position[i], object) < 0;
+            initially_inside[i] = object_distance_below(particles_.position[i], object, 0.0);
     }
 
     // BK15 Algorithm 1, lines 8-12: non-pressure acceleration, CFL, prediction.
@@ -162,7 +162,7 @@ template <int D> void Simulation<D>::step() {
     if (!config_.objects.empty()) {
         const auto object = object_at_pose(config_.objects[0], boundaries_.bodies()[1]);
         for (std::size_t i = 0; i < particles_.position.size(); ++i)
-            if (!initially_inside[i] && object_distance(particles_.position[i], object) < 0)
+            if (!initially_inside[i] && object_distance_below(particles_.position[i], object, 0.0))
                 ++stats_.fluid_object_entered;
     }
 

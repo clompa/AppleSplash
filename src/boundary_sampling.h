@@ -26,6 +26,6 @@ Positions2 sample_object_surface(const ObjectConfig<2> &object, double max_spaci
  * up). Its z = const slices reproduce the 2D layout.
  */
 Positions3 sample_tank_surface(const Vec3 &size, double max_spacing, double offset);
-/** 3D objects: throws std::logic_error (Config<3> rejects objects for now). */
+/** Copy prepared 3D local samples without applying the tank offset/spacing. */
 Positions3 sample_object_surface(const ObjectConfig<3> &object, double max_spacing, double offset);
 } // namespace apple
