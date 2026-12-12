@@ -69,7 +69,14 @@ it does not include local recordings or the preserved legacy executable.
 
 ## Build and run
 
-OpenMP is optional and defaults to off. Enable it in a separate build tree:
+The standard `scripts/build.sh` enables OpenMP by default, including viewer builds.
+Pass `-DAPPLE_ENABLE_OPENMP=OFF` for a serial build. Direct CMake configuration
+still defaults to serial unless `-DAPPLE_ENABLE_OPENMP=ON` is supplied. Launch
+scripts and the managed experiment worker default to four threads, while honoring
+an explicit `OMP_NUM_THREADS`/`OMP_DYNAMIC` environment setting.
+
+To select an explicit OpenMP build tree:
+
 
 ```bash
 BUILD_DIR=/home/clompa/spaces/AppleSplash/AppleSplash_openmp/build-openmp \

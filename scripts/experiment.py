@@ -58,7 +58,12 @@ def worker(run):
         command = [str(run / "simulator"), str(run / "input.json"), str(run / "records")]
         if shutil.which("stdbuf"):
             command = ["stdbuf", "-oL", "-eL", *command]
-        process = subprocess.Popen(command, cwd=ROOT, stdin=subprocess.DEVNULL,
+        # Enable useful parallelism without forming a machine-wide team by
+        # default. Explicit shell/HPC settings always take precedence.
+        env = dict(os.environ)
+        env.setdefault("OMP_NUM_THREADS", "4")
+        env.setdefault("OMP_DYNAMIC", "FALSE")
+        process = subprocess.Popen(command, cwd=ROOT, env=env, stdin=subprocess.DEVNULL,
                                    stdout=sys.stdout, stderr=subprocess.STDOUT)
         state.update(state="running", simulator_pid=process.pid)
         write_status(run, state)
