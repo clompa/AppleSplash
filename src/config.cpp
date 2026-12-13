@@ -413,7 +413,8 @@ Config<D> Config<D>::parse(const Json &input, const std::filesystem::path &base_
         keys(section, {"type", "density_tolerance", "divergence_tolerance", "relaxation",
                        "min_density_iterations", "min_divergence_iterations", "max_iterations",
                        "min_divergence_neighbors", "bulk_support_threshold", "warm_start",
-                       "divergence_correction", "warm_start_min_response"});
+                       "divergence_correction", "warm_start_min_response",
+                       "density_warm_start_scale", "divergence_warm_start_scale"});
         if (section.value("type", "dfsph") != "dfsph")
             throw std::runtime_error("Only dfsph is implemented");
         config.density_tolerance = section.value("density_tolerance", config.density_tolerance);
@@ -435,6 +436,10 @@ Config<D> Config<D>::parse(const Json &input, const std::filesystem::path &base_
         config.warm_start = section.value("warm_start", config.warm_start);
         config.warm_start_min_response =
             section.value("warm_start_min_response", config.warm_start_min_response);
+        config.density_warm_start_scale =
+            section.value("density_warm_start_scale", config.density_warm_start_scale);
+        config.divergence_warm_start_scale =
+            section.value("divergence_warm_start_scale", config.divergence_warm_start_scale);
         if (section.contains("divergence_correction") && !section.at("divergence_correction").is_boolean())
             throw std::runtime_error("divergence_correction must be a boolean");
         config.divergence_correction = section.value("divergence_correction", config.divergence_correction);
@@ -619,6 +624,9 @@ template <int D> void Config<D>::validate() const {
     require(positive(relaxation) && relaxation <= 1.0, "Relaxation must be in (0, 1]");
     require(std::isfinite(warm_start_min_response) && warm_start_min_response >= 0,
             "warm_start_min_response must be finite and nonnegative");
+    for (double scale : {density_warm_start_scale, divergence_warm_start_scale})
+        require(std::isfinite(scale) && scale >= 0.0 && scale <= 1.0,
+                "Warm-start scales must be in [0, 1]");
 
     // Iteration minima, support criteria, and output cadence must be usable.
     require(min_density_iterations >= 1 && min_divergence_iterations >= 1 &&
@@ -661,6 +669,8 @@ template <int D> Json Config<D>::json() const {
           {"max_iterations", max_iterations},
           {"warm_start", warm_start},
           {"warm_start_min_response", warm_start_min_response},
+          {"density_warm_start_scale", density_warm_start_scale},
+          {"divergence_warm_start_scale", divergence_warm_start_scale},
           {"divergence_correction", divergence_correction},
           {"bulk_support_threshold", bulk_support_threshold}}},
         // Save time integration and recording cadence for reproducible reruns.

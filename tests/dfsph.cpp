@@ -546,6 +546,105 @@ template <int D> void history_loss_test(bool isolate, bool density) {
     check(step.wall_contacts == 0, "history regression is independent of contact");
 }
 
+/** Per-stage warm-start weights. Uses a 2D approaching pair, far from walls. */
+struct PairFixture {
+    Config<2> c;
+    BoundarySamples<2> empty;
+    Particles<2> p;
+    SphOperators<2> geometry;
+    TankBoundaries<2> walls;
+    StepStats<2> step;
+    PairFixture() : c(make_config()), geometry(c, empty), walls(c) {
+        p.position = {Vec2(.5, .5), Vec2(.55, .5)};
+        p.velocity = {Vec2::Zero(), Vec2::Zero()};
+        geometry.rebuild(p, empty);
+        walls.reset_contacts(2);
+    }
+    static Config<2> make_config() {
+        Config<2> c;
+        c.tank = {Vec2::Zero(), Vec2::Ones()};
+        c.block = {Vec2::Constant(.4), Vec2::Constant(.6)};
+        c.spacing = c.boundary_spacing = .025;
+        c.support_radius = .1;
+        return c;
+    }
+    void approach(double speed) {
+        p.velocity = {Vec2(speed, 0), Vec2(-speed, 0)};
+    }
+};
+
+SolverSettings weighted(double divergence_scale) {
+    SolverSettings s{1e-12, 1e-12, .25, 0, 0, 200, true};
+    s.divergence_warm_start_scale = divergence_scale;
+    return s;
+}
+
+void divergence_warm_scale_test() {
+    // The applied warm guess is linear in its weight. A strongly approaching
+    // pair stays compressing after the guess, so the residual change is exact.
+    std::vector<double> reduction;
+    for (double scale : {0.0, 0.5, 1.0}) {
+        PairFixture f;
+        DfsphSolver<2> solver(weighted(scale));
+        f.approach(1);
+        const auto first = solver.solve_divergence(f.p, f.geometry, f.walls, .001, f.c.mass(), f.step);
+        check(first.converged && first.iterations > 0, "first solve creates divergence history");
+        f.approach(3);
+        const auto second = solver.solve_divergence(f.p, f.geometry, f.walls, .001, f.c.mass(), f.step);
+        check(second.after_warm_mean > 0, "pair still compresses after the warm guess");
+        reduction.push_back(second.initial_mean - second.after_warm_mean);
+    }
+    near(reduction[0], 0, 0, "zero weight applies no divergence warm guess");
+    check(reduction[2] > 0, "full weight applies the divergence warm guess");
+    near(reduction[1], .5 * reduction[2], 1e-12, "half weight applies half the guess");
+}
+
+void density_warm_scale_test() {
+    // Density weight 0 must equal a cold density stage bitwise, although the
+    // history is still recorded. Weight 1 must still differ (history is used).
+    auto run = [](bool warm, double scale) {
+        auto c = scene();
+        c.warm_start = warm;
+        c.density_warm_start_scale = scale;
+        c.max_iterations = 3;
+        Simulation<2> sim(c);
+        for (auto &x : sim.particles().position)
+            x = Vec2(.55, .55) + .98 * (x - Vec2(.55, .55));
+        sim.refresh_geometry();
+        for (int round = 0; round < 2; ++round) {
+            for (auto &v : sim.particles().velocity)
+                v.setZero();
+            sim.project_density(.001);
+        }
+        return sim.particles().velocity;
+    };
+    const auto cold = run(false, 1.0);
+    check(run(true, 0.0) == cold, "zero density weight equals a cold density stage");
+    check(run(true, 1.0) != cold, "full density weight reuses the history");
+}
+
+void warm_scale_config_test() {
+    auto j = scene().json();
+    near(Config<2>::parse(j).density_warm_start_scale, 1.0, 0, "density weight defaults to 1");
+    near(Config<2>::parse(j).divergence_warm_start_scale, 1.0, 0, "divergence weight defaults to 1");
+    j["solver"]["density_warm_start_scale"] = .75;
+    j["solver"]["divergence_warm_start_scale"] = .5;
+    const auto parsed = Config<2>::parse(j);
+    near(parsed.density_warm_start_scale, .75, 0, "density weight round trips");
+    near(parsed.divergence_warm_start_scale, .5, 0, "divergence weight round trips");
+    const auto again = Config<2>::parse(parsed.json());
+    check(again.density_warm_start_scale == .75 && again.divergence_warm_start_scale == .5,
+          "resolved config reruns with the same weights");
+    for (const char *key : {"density_warm_start_scale", "divergence_warm_start_scale"})
+        for (double bad : {-.1, 1.5}) {
+            auto k = scene().json();
+            k["solver"][key] = bad;
+            bool rejected = false;
+            try { Config<2>::parse(k); } catch (const std::exception &) { rejected = true; }
+            check(rejected, "warm-start weight outside [0, 1] is rejected");
+        }
+}
+
 void migration_test() {
     auto j = scene().json();
     j["solver"]["min_divergence_neighbors"] = 0;
@@ -588,6 +687,9 @@ int main() {
                 history_loss_test<3>(isolate, density);
             }
         migration_test();
+        divergence_warm_scale_test();
+        density_warm_scale_test();
+        warm_scale_config_test();
         std::cout
             << "DFSPH paper equations, floor, sparse support, warm release and migration passed\n";
         return 0;

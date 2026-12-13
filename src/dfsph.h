@@ -10,6 +10,10 @@ struct SolverSettings {
     int min_density_iterations, min_divergence_iterations, max_iterations;
     bool warm_start;
     double warm_start_min_response = 1e-3;
+    // Weights of the reused pressure guess, per stage. 1 reuses the full previous
+    // pressure (the paper's wording); SPlisHSPlasH uses 0.5. Both default to 1 so
+    // existing configs reproduce their results bitwise.
+    double density_warm_start_scale = 1.0, divergence_warm_start_scale = 1.0;
 };
 
 /** Bender & Koschier 2015, Algorithms 2/3, in rest-volume-normalized form, D dimensions.

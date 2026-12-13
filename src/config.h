@@ -78,6 +78,12 @@ template <int D> struct Config {
     // dimensionless response. This guards history, not pressure participation.
     // Zero disables the weak-response cutoff but still clears exactly zero support.
     double warm_start_min_response = 1e-3;
+    // Per-stage weight of the reused pressure guess, in [0, 1]. A full divergence
+    // guess overshoots during impacts: compressing particles push their neighbors
+    // apart, leaving interior expansion the pressure-only solve cannot undo.
+    // 0.5 avoids it in the dam breaks; the density guess is kept at full weight
+    // (removing all warm starts costs ~4x density iterations).
+    double density_warm_start_scale = 1.0, divergence_warm_start_scale = 1.0;
     // Ablation switch for step(): density correction and geometric contact stay enabled.
     bool divergence_correction = true;
 

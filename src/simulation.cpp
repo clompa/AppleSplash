@@ -20,7 +20,8 @@ Simulation<D>::Simulation(const Config<D> &config)
       previous_dt_(config.initial_dt),
       solver_({config.density_tolerance, config.divergence_tolerance, config.relaxation,
                config.min_density_iterations, config.min_divergence_iterations,
-               config.max_iterations, config.warm_start, config.warm_start_min_response}) {
+               config.max_iterations, config.warm_start, config.warm_start_min_response,
+               config.density_warm_start_scale, config.divergence_warm_start_scale}) {
 
     // Exclude initial cells occupied by the physical solid. IDs are assigned once
     // and survive later compaction; numerical arrays use their current indices.
