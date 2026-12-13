@@ -146,6 +146,11 @@ template <int D> void TankBoundaries<D>::reset_contacts(std::size_t particle_cou
 }
 
 template <int D>
+void TankBoundaries<D>::retain_particles(const std::vector<std::size_t> &survivors) {
+    retain_entries(wall_side_, survivors);
+}
+
+template <int D>
 void TankBoundaries<D>::constrain_velocity(Particles<D> &particles, double dt,
                                            bool before_advection, StepStats<D> &stats) {
     // Explicit frictionless, zero-restitution contact. Boundary SPH support alone

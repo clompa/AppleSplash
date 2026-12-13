@@ -1,6 +1,7 @@
 #pragma once
 #include "object_config.h"
 #include "rigid_contact.h"
+#include "particle_removal.h"
 #include "types.h"
 #include <filesystem>
 #include <nlohmann/json.hpp>
@@ -36,6 +37,7 @@ template <int D> struct Config {
     Vec<D> initial_velocity = Vec<D>::Zero(), gravity = default_gravity();
     std::vector<ObjectConfig<D>> objects; // One optional object: 2D analytic shape or 3D prepared mesh.
     RigidContactSettings rigid_contact; // Object-tank only; no fluid-object fallback.
+    ParticleRemovalSettings<D> particle_removal; // Optional open-domain fluid cutoff.
 
     // Sampling resolution and kernel support; support is distinct from particle spacing.
     double spacing = 0.01, rest_density = 1000.0, slice_depth = 1.0;

@@ -318,7 +318,7 @@ template <int D> Config<D> Config<D>::load(const std::filesystem::path &path) {
 template <int D>
 Config<D> Config<D>::parse(const Json &input, const std::filesystem::path &base_directory) {
     keys(input, {"dimension", "scene", "fluid", "sampling", "kernel", "boundaries", "solver", "time",
-                 "output", "rigid_contact"});
+                 "output", "rigid_contact", "particle_removal"});
     Config config;
 
     // The dimension says which Config<D> may read this file. A missing key means 2D,
@@ -462,6 +462,21 @@ Config<D> Config<D>::parse(const Json &input, const std::filesystem::path &base_
         config.rigid_contact.wall_thickness = section.value("wall_thickness", 0.0);
     }
 
+    // A separate fluid cutoff box, never a physical wall or a rigid-body constraint.
+    if (input.contains("particle_removal")) {
+        const auto &section = input.at("particle_removal");
+        keys(section, {"enabled", "min", "max"});
+        if (section.contains("enabled") && !section.at("enabled").is_boolean())
+            throw std::runtime_error("particle_removal.enabled must be boolean");
+        config.particle_removal.enabled = section.value("enabled", false);
+        if (config.particle_removal.enabled && (!section.contains("min") || !section.contains("max")))
+            throw std::runtime_error("Enabled particle removal requires explicit min and max");
+        if (section.contains("min"))
+            config.particle_removal.bounds.min = parse_vector<D>(section.at("min"));
+        if (section.contains("max"))
+            config.particle_removal.bounds.max = parse_vector<D>(section.at("max"));
+    }
+
     // Fixed/adaptive timestep controls.
     if (input.contains("time")) {
         const auto &section = input.at("time");
@@ -521,6 +536,16 @@ template <int D> void Config<D>::validate() const {
     require(tank.contains(block.min) && tank.contains(block.max),
             "Initial fluid block must be inside tank");
     require(initial_velocity.allFinite() && gravity.allFinite(), "Non-finite velocity or gravity");
+    // Enabled cutoffs must surround the entire physical tank. No implicit bounds
+    // are guessed from resolution, so moving the scene remains an explicit choice.
+    if (particle_removal.enabled) {
+        const auto &bounds = particle_removal.bounds;
+        require(bounds.min.allFinite() && bounds.max.allFinite() &&
+                    (bounds.max.array() > bounds.min.array()).all(),
+                "Particle removal needs finite, positive box dimensions");
+        require(bounds.contains(tank.min) && bounds.contains(tank.max),
+                "Particle removal box must contain the tank");
+    }
     // Fraction of the way toward the neighbour average; above 1 it overshoots. NaN fails too.
     require(xsph_epsilon >= 0.0 && xsph_epsilon <= 1.0, "XSPH epsilon must be in [0, 1]");
 
@@ -647,6 +672,10 @@ template <int D> Json Config<D>::json() const {
           {"cfl", cfl},
           {"adaptive", adaptive}}},
         {"output", {{"frame_interval", frame_interval}, {"write_frames", write_frames}}}};
+    // Always freeze the cutoff policy; omitted input remains explicitly disabled.
+    j["particle_removal"] = {{"enabled", particle_removal.enabled},
+        {"min", json_array(particle_removal.bounds.min)},
+        {"max", json_array(particle_removal.bounds.max)}};
     if (D == 2)
         j["fluid"]["slice_depth"] = slice_depth; // 2D only
     j["rigid_contact"] = {{"enabled", rigid_contact.enabled}, {"restitution", rigid_contact.restitution},

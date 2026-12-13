@@ -49,6 +49,16 @@ void put_angular(Json &values, const std::string &key, const Vec3 &w) {
 }
 bool all_finite(double w) { return std::isfinite(w); }
 bool all_finite(const Vec3 &w) { return w.allFinite(); }
+/** Outflow is an explicit ledger, separate from pressure/contact work. */
+template <int D> void append_removal_totals(Json &values, const RemovalTotals<D> &removed) {
+    values["removed_particle_count"] = removed.count;
+    values["removed_mass"] = removed.mass;
+    values["removed_kinetic_energy"] = removed.kinetic_energy;
+    values["removed_potential_energy"] = removed.potential_energy;
+    values["removed_total_energy"] = removed.kinetic_energy + removed.potential_energy;
+    put_axes<D>(values, "removed_momentum", removed.momentum);
+    put_angular(values, "removed_world_angular_momentum", removed.angular_momentum);
+}
 /** Sum of components, only used inside finiteness checks (2D: the value itself). */
 double component_sum(double w) { return w; }
 double component_sum(const Vec3 &w) { return w.sum(); }
@@ -325,7 +335,10 @@ template <int D> Json diagnostics(const Simulation<D> &sim, double initial_energ
     }
 
     // Combine spatial statistics with the solver and contact measurements.
-    center /= static_cast<double>(particle_count);
+    // Empty fluid is legal after removal. Use a safe denominator, then mark
+    // undefined averages as null below; extensive quantities remain exact zeros.
+    const double normalizer = static_cast<double>(std::max(std::size_t{1}, particle_count));
+    center /= normalizer;
     const double kinetic = sim.kinetic_energy(), potential = sim.potential_energy();
     const auto &step_stats = sim.stats();
 
@@ -348,13 +361,13 @@ template <int D> Json diagnostics(const Simulation<D> &sim, double initial_energ
         {"total_energy", kinetic + potential},
         {"energy_change", kinetic + potential - initial_energy},
         {"density_min", min_density},
-        {"density_mean", sum_density / particle_count},
+        {"density_mean", sum_density / normalizer},
         {"density_max", max_density},
-        {"density_abs_error_mean", sum_error / particle_count},
+        {"density_abs_error_mean", sum_error / normalizer},
         {"density_abs_error_max", max_error},
-        {"density_signed_error_mean", sum_density / (particle_count * config.rest_density) - 1.0},
-        {"density_error_rms", std::sqrt(squared_error / particle_count)},
-        {"compression_mean", sum_compression / particle_count},
+        {"density_signed_error_mean", sum_density / (normalizer * config.rest_density) - 1.0},
+        {"density_error_rms", std::sqrt(squared_error / normalizer)},
+        {"compression_mean", sum_compression / normalizer},
         {"compression_max", max_compression},
         {"bulk_count", bulk_count},
         {"bulk_density_abs_error_mean", bulk_count ? Json(bulk_error / bulk_count) : Json(nullptr)},
@@ -362,12 +375,12 @@ template <int D> Json diagnostics(const Simulation<D> &sim, double initial_energ
          bulk_count ? Json(std::sqrt(bulk_squared / bulk_count)) : Json(nullptr)},
         {"bulk_divergence_rms",
          bulk_count ? Json(std::sqrt(bulk_div_squared / bulk_count)) : Json(nullptr)},
-        {"divergence_mean", div_sum / particle_count},
-        {"divergence_rms", std::sqrt(div_squared / particle_count)},
+        {"divergence_mean", div_sum / normalizer},
+        {"divergence_rms", std::sqrt(div_squared / normalizer)},
         {"divergence_abs_max", div_max},
-        {"compression_rate_mean", rate_sum / particle_count},
+        {"compression_rate_mean", rate_sum / normalizer},
         {"compression_rate_max", rate_max},
-        {"dt_compression_rate_mean", step_stats.dt * rate_sum / particle_count},
+        {"dt_compression_rate_mean", step_stats.dt * rate_sum / normalizer},
         {"dt_compression_rate_max", step_stats.dt * rate_max},
         {"divergence_excluded_particles", excluded},
         {"density_iterations", step_stats.density.iterations},
@@ -407,6 +420,26 @@ template <int D> Json diagnostics(const Simulation<D> &sim, double initial_energ
 
     append_dynamic_diagnostics(values, sim);
     append_object_diagnostics(values, sim);
+    append_removal_totals(values, sim.removed());
+    values["initial_particle_count"] = particle_count + sim.removed().count;
+    values["removed_this_step"] = step_stats.particle_removal.totals.count;
+    const double outgoing_energy = sim.removed().kinetic_energy + sim.removed().potential_energy;
+    values["energy_with_removed"] = kinetic + potential + outgoing_energy;
+    values["energy_change_with_removed"] = kinetic + potential + outgoing_energy - initial_energy;
+    if (values.contains("coupled_total_energy"))
+        values["coupled_energy_with_removed"] =
+            values.at("coupled_total_energy").get<double>() + outgoing_energy;
+
+    // No center of mass or density/divergence averages exist without fluid.
+    if (particle_count == 0) {
+        for (const char *key : {"density_min", "density_max", "density_mean",
+                 "density_abs_error_mean", "density_signed_error_mean", "density_error_rms",
+                 "compression_mean", "divergence_mean", "divergence_rms",
+                 "compression_rate_mean", "dt_compression_rate_mean"})
+            values[key] = nullptr;
+        for (int axis = 0; axis < D; ++axis)
+            values[std::string("center_") + axis_name[axis]] = nullptr;
+    }
     // Refuse invalid physical measurements rather than writing misleading CSV values.
     if (!std::isfinite(kinetic + potential + sum_density + div_squared))
         throw std::runtime_error("Non-finite diagnostic");
@@ -419,6 +452,7 @@ template <int D> Json diagnostics(const Simulation<D> &sim, double initial_energ
 template <int D> Frame<D> current_frame(const Simulation<D> &sim) {
     Frame<D> frame;
     const auto &particles = sim.particles();
+    frame.id = particles.id;
     frame.position = particles.position;
     frame.velocity = particles.velocity;
     frame.time = sim.time();
@@ -445,9 +479,14 @@ template <int D> Frame<D> read_frame(const std::filesystem::path &path, double t
     Frame<D> frame;
     frame.time = time;
     std::string line;
-    std::getline(in, line);
+    // Empty fluid is represented by a valid header, never by an empty/broken file.
+    const std::string expected_header = D == 2 ?
+        "id,x,y,vx,vy,density,density_error,divergence,support,fluid_neighbors,boundary_neighbors" :
+        "id,x,y,z,vx,vy,vz,density,density_error,divergence,support,fluid_neighbors,boundary_neighbors";
+    if (!std::getline(in, line) || line != expected_header)
+        throw std::runtime_error("Malformed frame header");
 
-    // Decode rows in the order written by Recorder::frame and verify stable IDs.
+    // A compacted frame keeps increasing permanent IDs, possibly with gaps.
     while (std::getline(in, line)) {
         std::replace(line.begin(), line.end(), ',', ' ');
         std::istringstream row(line);
@@ -461,8 +500,10 @@ template <int D> Frame<D> read_frame(const std::filesystem::path &path, double t
             ok = ok && static_cast<bool>(row >> v[axis]);
         ok = ok && static_cast<bool>(row >> density >> error >> divergence >> support >>
                                      neighbors >> boundaries);
-        if (!ok || id != frame.position.size())
+        if (!ok || line.front() == '-' || !x.allFinite() || !v.allFinite() ||
+            (!frame.id.empty() && id <= frame.id.back()))
             throw std::runtime_error("Malformed frame row");
+        frame.id.push_back(id);
         frame.position.push_back(x);
         frame.velocity.push_back(v);
         frame.density_error.push_back(error);
@@ -473,8 +514,7 @@ template <int D> Frame<D> read_frame(const std::filesystem::path &path, double t
             frame.speed.push_back(std::hypot(v[0], v[1], v[2]));
         frame.neighbors.push_back(neighbors);
     }
-    if (frame.position.empty())
-        throw std::runtime_error("Empty frame");
+    // A header-only CSV represents a valid state after all fluid was removed.
 
     // Moving geometry is recorded beside the fluid CSV at the identical time.
     // Old static runs lack this companion file and keep their original behavior.
@@ -523,10 +563,12 @@ Recorder<D>::Recorder(const std::filesystem::path &directory, const Simulation<D
     frames_.exceptions(std::ios::failbit | std::ios::badbit);
     pressure_reactions_.exceptions(std::ios::failbit | std::ios::badbit);
     rigid_contacts_.exceptions(std::ios::failbit | std::ios::badbit);
+    removals_.exceptions(std::ios::failbit | std::ios::badbit);
     diagnostics_.open(directory_ / "diagnostics.csv");
     frames_.open(directory_ / "frames.csv");
     pressure_reactions_.open(directory_ / "pressure_reactions.jsonl");
     rigid_contacts_.open(directory_ / "rigid_contacts.jsonl");
+    removals_.open(directory_ / "particle_removals.jsonl");
     diagnostics_ << std::setprecision(17);
     frames_ << std::setprecision(17) << "time,file\n";
 
@@ -608,6 +650,10 @@ Recorder<D>::Recorder(const std::filesystem::path &directory, const Simulation<D
                 {"mass_property_geometry", "original physical solid, not collision hull"}});
     }
     metadata["pressure_reactions_file"] = "pressure_reactions.jsonl";
+    metadata["particle_removal"] = sim.config().json().at("particle_removal");
+    metadata["particle_removals_file"] = "particle_removals.jsonl";
+    metadata["particle_id_semantics"] = "permanent increasing IDs; gaps and empty frames allowed";
+    metadata["removed_energy_reference"] = "at deletion; potential relative to tank.min; signed";
     metadata["rigid_contact"] = sim.config().json().at("rigid_contact");
     if constexpr (D == 2)
         metadata["rigid_backend"] = {{"name", "Bullet"}, {"version", "3.24"},
@@ -669,7 +715,7 @@ template <int D> void Recorder<D>::frame(const Simulation<D> &sim) {
     // Each row is a stable particle ID with physical and neighborhood fields.
     const auto &p = sim.particles();
     for (std::size_t i = 0; i < p.position.size(); ++i) {
-        out << i;
+        out << p.id[i];
         for (int axis = 0; axis < D; ++axis)
             out << ',' << p.position[i][axis];
         for (int axis = 0; axis < D; ++axis)
@@ -704,6 +750,22 @@ template <int D> void Recorder<D>::frame(const Simulation<D> &sim) {
  */
 template <int D> void Recorder<D>::record(const Simulation<D> &sim) {
     const Json j = diagnostics(sim, initial_energy_);
+
+    // Removal events are written every step, independently of frame cadence.
+    // They retain outgoing state even though the particle no longer appears in frames.
+    for (const auto &event : sim.stats().particle_removal.events) {
+        removals_ << Json({{"step", sim.step_count()}, {"time", sim.time()}, {"id", event.id},
+            {"position", json_vector<D>(event.position)}, {"velocity", json_vector<D>(event.velocity)},
+            {"mass", event.mass}, {"momentum", json_vector<D>(Vec<D>(event.mass * event.velocity))},
+            {"world_angular_momentum", json_angular(cross(event.position, Vec<D>(event.mass * event.velocity)))},
+            {"kinetic_energy", event.kinetic_energy}, {"potential_energy", event.potential_energy}}).dump() << '\n';
+    }
+    removals_.flush();
+    // Cache valid-sample accounting: finish() must not inspect a partially failed step.
+    for (const auto &item : j.items())
+        if (item.key().rfind("removed_", 0) == 0 || item.key() == "initial_particle_count" ||
+            item.key().find("with_removed") != std::string::npos)
+            last_removal_diagnostics_[item.key()] = item.value();
 
     // Complete per-step contact history is independent of fluid frame cadence.
     // Buffer events for replay only when frames are requested, avoiding growth in
@@ -777,11 +839,11 @@ template <int D> void Recorder<D>::record(const Simulation<D> &sim) {
 
     // Cache the last valid sample and field extrema, including the initial state.
     last_energy_ = j.at("total_energy").get<double>();
-    last_divergence_rms_ = j.at("divergence_rms").get<double>();
+    last_divergence_rms_ = j.at("divergence_rms");
     peak_compression_mean_ =
-        std::max(peak_compression_mean_, j.at("compression_mean").get<double>());
+        std::max(peak_compression_mean_, j.at("compression_mean").is_null() ? 0.0 : j.at("compression_mean").get<double>());
     peak_compression_max_ = std::max(peak_compression_max_, j.at("compression_max").get<double>());
-    peak_divergence_rms_ = std::max(peak_divergence_rms_, j.at("divergence_rms").get<double>());
+    peak_divergence_rms_ = std::max(peak_divergence_rms_, last_divergence_rms_.is_null() ? 0.0 : last_divergence_rms_.get<double>());
     max_courant_number_ = std::max(max_courant_number_, j.at("courant_number").get<double>());
     // The initial CSV row has dt=0 and no solver iterations; exclude it from step statistics.
     if (sim.step_count() > 0) {
@@ -863,6 +925,7 @@ template <int D> Json Recorder<D>::finish(const Simulation<D> &sim, const std::s
               {"max_density_iterations", max_density_iterations_},
               {"max_divergence_iterations", max_divergence_iterations_}};
 
+    j.update(last_removal_diagnostics_);
     if (!sim.config().objects.empty()) {
         j["rigid_contact_events"] = rigid_contact_count_;
         j["rigid_contact_enabled"] = sim.config().rigid_contact.enabled;
@@ -922,8 +985,12 @@ void print_run_summary(std::ostream &out, const Json &summary) {
     text << std::setprecision(4) << "  Peak compression: mean "
          << 100.0 * summary.at("peak_compression_mean").get<double>() << "% | max "
          << 100.0 * summary.at("peak_compression_max").get<double>() << "%\n";
-    text << "  Divergence RMS: final " << summary.at("final_divergence_rms").get<double>()
-         << " | peak " << summary.at("peak_divergence_rms").get<double>() << " 1/s\n";
+    text << "  Divergence RMS: final ";
+    if (summary.at("final_divergence_rms").is_null())
+        text << "n/a (no active fluid)";
+    else
+        text << summary.at("final_divergence_rms").get<double>();
+    text << " | peak " << summary.at("peak_divergence_rms").get<double>() << " 1/s\n";
     text << "  Nonconverged steps: density " << summary.at("density_nonconverged_steps")
          << " | divergence " << summary.at("divergence_nonconverged_steps") << '\n';
     text << std::setprecision(1) << "  Iterations (mean / max): density "

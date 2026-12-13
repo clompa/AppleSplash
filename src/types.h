@@ -14,7 +14,7 @@ template <int D> using Vec = Eigen::Matrix<double, D, 1>;
 using Vec2 = Vec<2>;
 using Vec3 = Vec<3>;
 
-/** One position (or velocity) per particle/sample, indexed by stable ID. */
+/** One position (or velocity) per current particle/sample array index. */
 template <int D> using Positions = std::vector<Vec<D>>;
 using Positions2 = Positions<2>;
 using Positions3 = Positions<3>;

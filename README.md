@@ -607,6 +607,13 @@ errors, and each run saves a fully resolved configuration that can be rerun.
   DFSPH; density correction and geometric wall contact remain enabled. Raw divergence
   is still recorded, while disabled solver residuals and convergence are unavailable.
 - `time`: duration, initial/min/max timestep [s], adaptive flag, and CFL factor.
+- `particle_removal`: optional `enabled` (default false), `min` and `max` world
+  coordinates [m]. An enabled box must contain the tank. Fluid outside it is
+  removed after the completed coupled step; the box is not a collision surface.
+  Survivors retain permanent IDs and warm-start/contact histories. Removal state
+  is saved in `particle_removals.jsonl`, with cumulative `removed_*` diagnostics
+  and energy totals including signed outgoing energy. Frames may have ID gaps or
+  no remaining fluid; initial-count assertions still refer to initialization.
 - `output`: particle-frame interval [s] and frame enable flag. Diagnostics are
   recorded at every step, including the initial state.
 

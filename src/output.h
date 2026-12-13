@@ -28,6 +28,7 @@ void print_run_summary(std::ostream &out, const Json &summary);
  * @brief Viewer snapshot with positions, velocities, and per-particle display fields.
  */
 template <int D> struct Frame {
+    std::vector<std::size_t> id; // Permanent IDs; gaps are legal after removal.
     Positions<D> position, velocity;
     std::vector<double> density_error, divergence, speed, neighbors;
     double time = 0.0;
@@ -41,7 +42,7 @@ template <int D> struct Frame {
 template <int D> Frame<D> current_frame(const Simulation<D> &sim);
 
 /**
- * @brief Read a recorded particle CSV, checking row layout and stable sequential IDs.
+ * @brief Read a recorded particle CSV, checking row layout and increasing permanent IDs.
  * The timestamp is supplied by the separate frame index. D cannot be deduced from the
  * arguments, so call it as read_frame<2>(path, time).
  */
@@ -73,9 +74,10 @@ template <int D> class Recorder {
   private:
     // Output ownership and the last successfully recorded energy reference.
     std::filesystem::path directory_;
-    std::ofstream diagnostics_, frames_, pressure_reactions_, rigid_contacts_;
+    std::ofstream diagnostics_, frames_, pressure_reactions_, rigid_contacts_, removals_;
     std::vector<RigidContactEvent<D>> pending_contacts_; // Since previous saved frame.
-    double initial_energy_, last_energy_ = initial_energy_, last_divergence_rms_ = 0.0;
+    double initial_energy_, last_energy_ = initial_energy_;
+    Json last_divergence_rms_ = 0.0, last_removal_diagnostics_ = Json::object();
     double initial_coupled_energy_ = 0.0, last_coupled_energy_ = 0.0;
     bool has_coupled_energy_ = false;
     double next_frame_ = 0.0;

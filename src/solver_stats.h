@@ -2,6 +2,7 @@
 #include "types.h"
 #include "pressure_reactions.h"
 #include "rigid_contact.h"
+#include "particle_removal.h"
 
 namespace apple {
 /**
@@ -27,10 +28,11 @@ template <int D> struct StepStats {
     ProjectionStats density, divergence;
     // Nonzero cached entries cleared this step; density/divergence count separately.
     std::size_t warm_start_history_resets = 0;
+    ParticleRemoval<D> particle_removal; // Outgoing state at this step's endpoint.
     // Body impulses from pressure only; tank contact remains in contact_impulse.
     PressureReactions<D> density_pressure, divergence_pressure;
     RigidContactStats<D> rigid_contact;
-    // Endpoint containment diagnostic: physical fluid centers, no runtime deletion.
+    // Endpoint containment diagnostic, evaluated before any domain removal.
     std::size_t fluid_object_entered = 0;
     std::size_t wall_contacts = 0;
     double contact_kinetic_change = 0.0, wall_crossing_depth = 0.0;

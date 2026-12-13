@@ -17,6 +17,12 @@ namespace {
  * @brief Register one point-cloud frame and its scalar/vector inspection fields.
  */
 template <int D> void display(const apple::Frame<D> &f, double spacing) {
+    // A valid late frame can contain only the tank and rigid body after outflow.
+    if (f.position.empty()) {
+        if (polyscope::hasPointCloud("water"))
+            polyscope::removePointCloud("water");
+        return;
+    }
     // Keep native coordinates: 3D frames must not be flattened onto an XY slice.
     auto *cloud = [&]() {
         if constexpr (D == 2)
@@ -30,6 +36,7 @@ template <int D> void display(const apple::Frame<D> &f, double spacing) {
     cloud->addScalarQuantity("speed [m/s]", f.speed);
     cloud->addScalarQuantity("divergence [1/s]", f.divergence);
     cloud->addScalarQuantity("fluid neighbors", f.neighbors);
+    cloud->addScalarQuantity("particle ID", f.id);
     if constexpr (D == 2)
         cloud->addVectorQuantity2D("velocity [m/s]", f.velocity);
     else

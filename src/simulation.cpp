@@ -3,6 +3,7 @@
 #include "rigid_geometry.h"
 #include "timestep.h"
 #include <chrono>
+#include <numeric>
 #include <stdexcept>
 
 namespace apple {
@@ -21,10 +22,12 @@ Simulation<D>::Simulation(const Config<D> &config)
                config.min_density_iterations, config.min_divergence_iterations,
                config.max_iterations, config.warm_start, config.warm_start_min_response}) {
 
-    // Exclude initial cells occupied by the physical solid, retaining row-major
-    // ordering and contiguous IDs. No particles are deleted during time stepping.
+    // Exclude initial cells occupied by the physical solid. IDs are assigned once
+    // and survive later compaction; numerical arrays use their current indices.
     particles_.position = sample_initial_fluid(config_);
     particles_.velocity.assign(particles_.position.size(), config_.initial_velocity);
+    particles_.id.resize(particles_.position.size());
+    std::iota(particles_.id.begin(), particles_.id.end(), std::size_t{0});
 
     // Seed the contact-side history and the geometry used by the first projection.
     refresh_geometry();
@@ -79,6 +82,26 @@ template <int D> void Simulation<D>::advect_positions(double dt) {
 
 template <int D> bool Simulation<D>::finished() const {
     return time_ >= config_.duration - 1e-12 * config_.duration;
+}
+
+/** Complete both pressure stages and body coupling before changing fluid topology. */
+template <int D> void Simulation<D>::remove_escaped_particles() {
+    auto removal = find_particle_removal(particles_, config_.particle_removal,
+                                        config_.mass(), config_.gravity, config_.tank.min);
+    if (removal.events.empty())
+        return;
+
+    // ONE new-to-old mapping keeps private histories attached to the same IDs.
+    // Do not call refresh_geometry(): that intentionally clears all warm guesses.
+    retain_particles(particles_, removal.survivors);
+    solver_.retain_particles(removal.survivors);
+    walls_.retain_particles(removal.survivors);
+    removed_.add(removal.totals);
+    stats_.particle_removal = std::move(removal);
+
+    // Cached neighbors use old array indices. Rebuild, then let the usual support
+    // check invalidate only guesses whose remaining constraint lost its response.
+    prepare_geometry();
 }
 
 /**
@@ -174,6 +197,7 @@ template <int D> void Simulation<D>::step() {
     for (const auto &v : particles_.velocity)
         if (!v.allFinite())
             throw std::runtime_error("Non-finite velocity");
+    remove_escaped_particles();
     time_ += stats_.dt;
     previous_dt_ = stats_.dt;
     ++step_count_;
@@ -195,7 +219,7 @@ template <int D> double Simulation<D>::potential_energy() const {
     return sum;
 }
 
-// Explicit instantiation for both dimensions (3D: tank-only scenes for now).
+// Identical particle lifetime and DFSPH ordering in both dimensions.
 template class Simulation<2>;
 template class Simulation<3>;
 } // namespace apple

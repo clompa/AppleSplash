@@ -110,6 +110,8 @@ template <int D> class TankBoundaries {
   public:
     explicit TankBoundaries(const Config<D> &config);
     void reset_contacts(std::size_t particle_count);
+    /** Preserve each remaining particle's side of every finite wall. */
+    void retain_particles(const std::vector<std::size_t> &survivors);
     /** Restrict swept crossings before advection, or inward velocity at contact afterward. */
     void constrain_velocity(Particles<D> &particles, double dt, bool before_advection,
                             StepStats<D> &stats);

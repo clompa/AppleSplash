@@ -41,6 +41,7 @@ add_library(apple_sim
   src/scene_initialization.cpp
   src/neighbors.cpp
   src/simulation.cpp
+  src/particle_removal.cpp
   src/output.cpp
   src/boundaries.cpp
   src/boundary_sampling.cpp
@@ -70,6 +71,9 @@ add_executable(boundary_profile apps/boundary_profile.cpp)
 target_link_libraries(boundary_profile PRIVATE apple_sim)
 include(CTest)
 if(BUILD_TESTING)
+  add_executable(particle_removal_tests tests/particle_removal.cpp)
+  target_link_libraries(particle_removal_tests PRIVATE apple_sim)
+  add_test(NAME particle_removal COMMAND particle_removal_tests)
   add_executable(rigid_3d_tests tests/rigid_3d.cpp)
   target_link_libraries(rigid_3d_tests PRIVATE apple_sim)
   add_test(NAME rigid_3d COMMAND rigid_3d_tests)

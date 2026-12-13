@@ -117,6 +117,14 @@ template <int D> void DfsphSolver<D>::reset_history() {
 }
 
 template <int D>
+void DfsphSolver<D>::retain_particles(const std::vector<std::size_t> &survivors) {
+    // A disabled or not-yet-used stage may have no history to remap.
+    for (auto *history : {&density_history_, &divergence_history_})
+        if (!history->empty())
+            retain_entries(*history, survivors);
+}
+
+template <int D>
 std::size_t DfsphSolver<D>::invalidate_unsupported_history(const SphOperators<D> &geometry) {
     std::size_t cleared = 0;
     const auto &response = geometry.constraint_response();

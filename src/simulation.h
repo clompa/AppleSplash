@@ -127,6 +127,9 @@ template <int D> class Simulation {
         return stats_;
     }
 
+    /** Cumulative outgoing fluid quantities, measured at their removal endpoints. */
+    const RemovalTotals<D> &removed() const { return removed_; }
+
     /**
      * @brief Report whether the configured end time has been reached within roundoff.
      */
@@ -142,7 +145,9 @@ template <int D> class Simulation {
     std::size_t step_count_ = 0;
     StepStats<D> stats_;
     DfsphSolver<D> solver_;
+    RemovalTotals<D> removed_;
     void prepare_geometry();
+    void remove_escaped_particles();
     void predict_velocity(const Vec<D> &acceleration, double dt);
     void advect_positions(double dt);
 };

@@ -46,6 +46,14 @@ for run_index, run in enumerate(args.runs):
             ("coupled_kinetic_energy", "Kinetic", "green"),
             ("coupled_potential_energy", "Potential", "blue")])
         run_panels[1] = ("Fluid energy drift", "J", panels[1][2])
+    # Keep active energy visible while accounting explicitly for exported fluid.
+    # The ledger stores energy AT removal, not the particle's hypothetical later motion.
+    if "energy_with_removed" in d.dtype.names:
+        accounted = "coupled_energy_with_removed" if "coupled_total_energy" in d.dtype.names else "energy_with_removed"
+        title, units, curves = run_panels[0]
+        run_panels[0] = (title, units, [*curves, (accounted, "Total incl. removed", "purple")])
+        title, units, curves = run_panels[1]
+        run_panels[1] = (title, units, [*curves, ("energy_change_with_removed", "Incl. removed fluid", "purple")])
     for ax, (title, ylabel, quantities) in zip(axes.flat, run_panels):
         for field, label, color in quantities:
             ax.plot(d["time"], d[field], color=color, linestyle="-", label=label)

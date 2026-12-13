@@ -23,6 +23,8 @@ template <int D> class DfsphSolver {
     explicit DfsphSolver(SolverSettings settings) : settings_(settings) {}
     /** Clear both pressure histories after reset or arbitrary external state changes. */
     void reset_history();
+    /** Keep each survivor's own cached guesses when compacting fluid storage. */
+    void retain_particles(const std::vector<std::size_t> &survivors);
     /** Clear both cached guesses where effective interactions have disappeared.
      * Call after every geometry rebuild, even without an intervening projection:
      * otherwise a temporarily isolated particle could later revive stale pressure.
