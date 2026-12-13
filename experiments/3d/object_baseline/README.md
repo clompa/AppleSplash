@@ -74,6 +74,30 @@ the mesh, sample positions or normalized Akinci volumes. Solid-wall collision
 uses the existing convex-hull proxy; the physical mesh and Akinci samples retain
 the apple's shape independently.
 
+## Particle removal bounds
+
+All five configs enable the optional `particle_removal` section. Its world-space
+box is distinct from the physical tank: it exerts no forces and affects only fluid.
+Drop cases use min [-0.25, -0.5, -0.25] and max [0.49, 1.0, 0.49] m. The longer
+dam tank uses the same minimum and max [0.73, 1.0, 0.49] m. The generous upper
+bound leaves room for returning splashes; crossing any face removes the particle
+permanently. These are explicit experiment cutoffs, not parameters from the paper.
+
+Removal happens after a completed coupled step. The surviving particles keep
+their permanent IDs and pressure/contact histories, then neighborhoods rebuild.
+Far-away falling particles no longer dictate the global CFL timestep. The existing
+10% timestep-growth limit still governs recovery after a limiting particle leaves.
+
+`particle_removals.jsonl` records each removed ID, time, position, velocity, mass,
+momentum, angular momentum and energy. Diagnostics and summaries include cumulative
+`removed_*` totals. Raw energies describe the remaining fluid; `energy_with_removed`
+and `coupled_energy_with_removed` add signed energy at removal for explicit outflow
+accounting. This does not claim exact conservation across pressure, contact or XSPH.
+Omitting the section, or setting `enabled` to false, disables removal.
+
+Existing recordings remain unchanged and cannot be resumed with the new code.
+Use a new managed experiment ID when rerunning a config whose output already exists.
+
 ## Relation to the paper
 
 Section 4 and Figure 6 of

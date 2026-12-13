@@ -8,6 +8,7 @@ export OMP_NUM_THREADS="${OMP_NUM_THREADS:-4}" OMP_DYNAMIC="${OMP_DYNAMIC:-FALSE
 # Paths in this editable list are relative to the repository, not the shell's cwd.
 # Each config NAME.json produces outputs/NAME/ through the managed launcher.
 experiments=(
+  "experiments/3d/object_baseline/02_object_sphere_heavy_drop.json"
   "experiments/3d/object_baseline/03_object_apple_drop.json"
   "experiments/3d/object_baseline/04_object_apple_dam.json"
   "experiments/3d/object_baseline/05_object_dam_water.json"
