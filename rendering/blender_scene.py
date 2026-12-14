@@ -19,6 +19,9 @@ import bpy
 from mathutils import Vector
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from reconstruction import read_obj
+from rigid_objects import world_meshes, sha256
+from scene_layout import simulation_to_blender, native_tank_layout
+from blender_appearance import load_textured_object
 
 
 def material(name, color, roughness):
@@ -31,11 +34,19 @@ def material(name, color, roughness):
     return mat
 
 
+def configured_material(name, settings):
+    mat = material(name, settings['base_color'], settings['roughness'])
+    shader = mat.node_tree.nodes['Principled BSDF']
+    shader.inputs['Transmission Weight'].default_value = settings['transmission']
+    shader.inputs['IOR'].default_value = settings['ior']
+    return mat
+
+
 def load_water_mesh(path, water_material):
     """Replace only water geometry, preserving the scene for future sequence renders."""
     vertices, faces = read_obj(path)
     # One proper rotation maps simulation (X,Y-up,Z-depth) to Blender Z-up.
-    vertices = [(float(x), float(-z), float(y)) for x,y,z in vertices]
+    vertices = simulation_to_blender(vertices).tolist()
     previous = bpy.data.objects.get('Water')
     if previous:
         old_mesh = previous.data
@@ -54,6 +65,34 @@ def load_water_mesh(path, water_material):
     return water
 
 
+def load_rigid_meshes(root, objects, surface):
+    """Use the exact physical mesh and recorded pose; same basis as the water."""
+    keep = {'Visual object: '+item['id']:item['appearance']['profile_sha256']
+            for item in objects if 'appearance' in item}
+    for obj in list(bpy.data.objects):
+        if obj.get('recorded_rigid_object', False):
+            if obj.name in keep and obj.get('appearance_profile')==keep[obj.name]:
+                continue
+            mesh = obj.data
+            bpy.data.objects.remove(obj, do_unlink=True)
+            if mesh.users == 0:
+                bpy.data.meshes.remove(mesh)
+    for name, vertices, faces in world_meshes(root, objects):
+        record = next(item for item in objects if item['id']==name)
+        if 'appearance' in record:
+            load_textured_object(root, record)
+            continue
+        mesh = bpy.data.meshes.new('Physical geometry: ' + name)
+        mesh.from_pydata(simulation_to_blender(vertices).tolist(), [], faces.tolist())
+        mesh.update()
+        obj = bpy.data.objects.new('Physical object: ' + name, mesh)
+        obj['recorded_rigid_object'] = True
+        bpy.context.scene.collection.objects.link(obj)
+        obj.data.materials.append(surface)
+        for polygon in mesh.polygons:
+            polygon.use_smooth = True
+
+
 def wall(name, center, size, surface):
     """Create a rectangular wall whose thickness extends away from the fluid domain."""
     bpy.ops.mesh.primitive_cube_add(size=1, location=center)
@@ -65,15 +104,17 @@ def wall(name, center, size, surface):
     return obj
 
 
-def create_scene(frame_directory, *, samples=32):
+def create_scene(frame_directory, *, samples=32, opaque_water=False, style='cutaway'):
     """Construct a fixed tank/camera/light setup and load one recorded water state."""
     manifest = json.loads((frame_directory/'manifest.json').read_text())
     if manifest['status'] != 'completed':
         raise ValueError('Select a completed reconstructed frame')
-    if manifest['preparation']['mode'] != 'extruded_2d':
-        raise ValueError('This first scene builder supports the current extruded 2D tank only')
+    mode = manifest['preparation']['mode']
+    if mode not in ('extruded_2d', 'native_3d'):
+        raise ValueError('Unsupported reconstructed scene mode')
+    native = mode == 'native_3d'
     lo, hi = manifest['tank']['min'], manifest['tank']['max']
-    depth = manifest['preparation']['actual_depth_m']
+    depth = hi[2]-lo[2] if native else manifest['preparation']['actual_depth_m']
     width, height = hi[0]-lo[0], hi[1]-lo[1]
     if min(width, height, depth) <= 0:
         raise ValueError('Tank dimensions and extrusion depth must be positive')
@@ -83,37 +124,53 @@ def create_scene(frame_directory, *, samples=32):
     scene = bpy.context.scene
     scene.unit_settings.system = 'METRIC'
     scene.unit_settings.scale_length = 1
-    water_material = material('Opaque blue water', (.035,.32,.55), .3)
-    tank_material = material('Neutral tank', (.35,.38,.4), .65)
+    settings = json.loads((Path(__file__).parent/'materials/defaults.json').read_text())
+    if opaque_water or not native:
+        settings['water'].update(base_color=[.035,.32,.55], roughness=.3, transmission=0.)
+    water_material = configured_material('Water material' if native else 'Opaque blue water', settings['water'])
+    tank_material = configured_material('Neutral tank', settings['tank'])
     load_water_mesh(frame_directory/'water.obj', water_material)
+    if native:
+        solid_material = configured_material('Default solid', settings['solid'])
+        load_rigid_meshes(frame_directory, manifest.get('objects', []), solid_material)
+    scene['material_settings_json'] = json.dumps(settings)
+    scene['appearance_settings_json'] = json.dumps({item['id']:item['appearance']
+        for item in manifest.get('objects',[]) if 'appearance' in item})
 
     # The physical tank has a bottom and two side walls. Leave front/back open:
     # extrusion adds visible depth, but no front/back interaction was simulated.
     thickness = .02
     cx, cz = (lo[0]+hi[0])/2, (lo[1]+hi[1])/2
-    wall('Tank bottom', (cx,0,lo[1]-thickness/2),
-         (width+2*thickness,depth,thickness), tank_material)
-    wall('Tank left', (lo[0]-thickness/2,0,cz),
-         (thickness,depth,height), tank_material)
-    wall('Tank right', (hi[0]+thickness/2,0,cz),
-         (thickness,depth,height), tank_material)
+    if native:
+        for spec in native_tank_layout(manifest['tank'],manifest.get('tank_boundary',{}).get('wall_thickness_m')):
+            obj = wall(spec['name'], spec['center'], spec['size'], tank_material)
+            obj.hide_render = spec['hidden']
+            obj.hide_set(spec['hidden'])
+        scene['cutaway_hidden_walls'] = 'Tank right, Tank front; display choice only'
+    else:
+        wall('Tank bottom', (cx,0,lo[1]-thickness/2),
+             (width+2*thickness,depth,thickness), tank_material)
+        wall('Tank left', (lo[0]-thickness/2,0,cz),
+             (thickness,depth,height), tank_material)
+        wall('Tank right', (hi[0]+thickness/2,0,cz),
+             (thickness,depth,height), tank_material)
 
     # A fixed orthographic camera gives an easily compared technical view.
-    target = Vector((cx,0,cz))
+    target = Vector((cx,-(lo[2]+hi[2])/2,cz)) if native else Vector((cx,0,cz))
     scale = max(width,height,depth)
-    bpy.ops.object.camera_add(location=target+scale*Vector((.35,-1.5,.65)))
+    bpy.ops.object.camera_add(location=target+scale*Vector((1.1,-1.5,1.1) if native else (.35,-1.5,.65)))
     camera = bpy.context.object
     camera.name = 'Fixed camera'
     camera.rotation_euler = (target-camera.location).to_track_quat('-Z','Y').to_euler()
     camera.data.type = 'ORTHO'
-    camera.data.ortho_scale = 1.5*scale
+    camera.data.ortho_scale = (2.5 if native else 1.5)*scale
     scene.camera = camera
 
     # One broad light plus weak world illumination is sufficient for this baseline.
     bpy.ops.object.light_add(type='AREA', location=target+scale*Vector((-.5,-.8,1.5)))
     light = bpy.context.object
     light.name = 'Broad key light'
-    light.data.energy = 400
+    light.data.energy = 400*scale**2 if native else 400
     light.data.shape = 'DISK'
     light.data.size = 2*scale
     light.rotation_euler = (target-light.location).to_track_quat('-Z','Y').to_euler()
@@ -123,13 +180,13 @@ def create_scene(frame_directory, *, samples=32):
     world.node_tree.nodes['Background'].inputs['Strength'].default_value = .4
     scene.world = world
 
-    # CPU Cycles avoids machine-specific GPU configuration; modest settings keep
-    # this first render bounded. No transmission, animation or motion blur yet.
+    # CPU Cycles provides a portable baseline; no motion blur for this still.
     scene.render.engine = 'CYCLES'
     scene.cycles.device = 'CPU'
     scene.cycles.samples = samples
     scene.cycles.use_denoising = True
     scene.cycles.seed = 0
+    scene.cycles.transmission_bounces = 12
     scene.render.threads_mode = 'FIXED'
     scene.render.threads = 4
     scene.render.resolution_x, scene.render.resolution_y = 1280,720
@@ -138,7 +195,27 @@ def create_scene(frame_directory, *, samples=32):
     scene.render.film_transparent = False
     scene['source_frame_directory'] = str(frame_directory)
     scene['simulation_time_s'] = manifest['actual_time_s']
-    scene['visualization'] = 'Extruded 2D, opaque water; no front/back tank walls'
+    scene['visualization'] = ('Native 3D; recorded objects and water; cutaway tank' if native else
+                              'Extruded 2D, opaque water; no front/back tank walls')
+    if style=='dark_studio':
+        if not native:
+            raise ValueError('Dark glass studio currently requires a native 3D frame')
+        from blender_studio import configure_studio
+        configure_studio(scene,manifest,configured_material,wall)
+    bpy.context.view_layer.update()
+    if native:
+        from bpy_extras.object_utils import world_to_camera_view
+        corners = [world_to_camera_view(scene, camera, obj.matrix_world @ Vector(c))
+                   for obj in scene.objects if obj.type == 'MESH' and not obj.hide_render
+                   and (style=='cutaway' or obj.name!='Water')
+                   for c in obj.bound_box]
+        # Orthographic coordinates scale linearly about the image center. Include
+        # the visible tank walls and margin, so the first still fits all geometry.
+        factor = max(([1.] if style=='cutaway' else []) +
+                     [2*abs(value-.5) for p in corners for value in (p.x,p.y)])
+        camera.data.ortho_scale *= factor * 1.08
+        if style=='dark_studio':
+            scene['framing_reference']='tank and solid objects; escaped fluid may be outside frame'
     return scene
 
 
@@ -163,9 +240,14 @@ def main():
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--render', action='store_true', help='Also render image.png after saving scene.blend')
     parser.add_argument('--samples', type=int, default=32)
+    parser.add_argument('--opaque-water', action='store_true', help='Opaque diagnostic water material')
+    parser.add_argument('--style',choices=['cutaway','dark_studio'],default='cutaway')
+    parser.add_argument('--resolution-percentage', type=int, default=100)
     args = parser.parse_args(sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else [])
     if args.samples < 1:
         parser.error('--samples must be positive')
+    if not 1 <= args.resolution_percentage <= 100:
+        parser.error('--resolution-percentage must be in [1,100]')
     frame, out = args.frame_directory.resolve(), args.out.resolve()
     if out.is_relative_to(frame):
         parser.error('Put derived output outside the reconstructed frame directory')
@@ -180,7 +262,30 @@ def main():
                  for name in ('manifest.json','water.obj')}}
     write_status(out,state)
     try:
-        scene = create_scene(frame, samples=args.samples)
+        scene = create_scene(frame, samples=args.samples, opaque_water=args.opaque_water,style=args.style)
+        scene.render.resolution_percentage = args.resolution_percentage
+        resolved_materials = json.loads(scene['material_settings_json'])
+        (out/'materials.json').write_text(json.dumps(resolved_materials, indent=2)+'\n')
+        appearances = json.loads(scene['appearance_settings_json'])
+        (out/'appearances.json').write_text(json.dumps(appearances,indent=2)+'\n')
+        bpy.ops.file.pack_all()
+        state['resolution_percentage'] = args.resolution_percentage
+        state['style']=args.style
+        if args.style=='dark_studio':
+            (out/'studio.json').write_text(scene['studio_settings_json']+'\n')
+            state['wall_thickness_m']=scene['wall_thickness_m']
+            state['framing_reference']=scene['framing_reference']
+            state['source_sha256']['studio_preset']=sha256(Path(__file__).parent/'presets/dark_studio.json')
+            state['source_sha256']['studio_builder']=sha256(Path(__file__).with_name('blender_studio.py'))
+        state['source_sha256']['material_defaults'] = sha256(Path(__file__).parent/'materials/defaults.json')
+        state['source_sha256']['scene_layout'] = sha256(Path(__file__).with_name('scene_layout.py'))
+        state['source_sha256']['rigid_objects'] = sha256(Path(__file__).with_name('rigid_objects.py'))
+        for obj in json.loads((frame/'manifest.json').read_text()).get('objects', []):
+            state['source_sha256'][obj['mesh']] = sha256(frame/obj['mesh'])
+            for name in obj.get('appearance',{}).get('files',{}):
+                state['source_sha256'][name] = sha256(frame/name)
+        for name in ['blender_appearance.py','appearance.py']:
+            state['source_sha256'][name] = sha256(Path(__file__).with_name(name))
         scene.render.filepath = str(out/'image.png')
         bpy.ops.wm.save_as_mainfile(filepath=str(out/'scene.blend'))
         state.update(status='scene_ready', scene=str(out/'scene.blend'))

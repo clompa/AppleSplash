@@ -1,0 +1,12 @@
+{
+  "physical_source_sha256": "fdd8cd0ae286764120993633499f672addfb10f5b2761bd35b39b3213c25fa18",
+  "visual_scene": "original/food_apple_01_1k.gltf",
+  "base_color_multiplier": [1.0, 0.8, 0.8],
+  "files": {
+    "original/food_apple_01_1k.gltf": "6a7dc1cda1271c8b08e36e2b9fd44371b7149cca6262c71bc36d971cdac4325f",
+    "original/food_apple_01.bin": "f14ff9647fdd9f5a59ef325f94154e91f1f14cc2563cd3fb572c4fe9ce5756ca",
+    "original/textures/food_apple_01_diff_1k.jpg": "b7fc17cfb5013958167bbc089ea4d1c193fb1c61ea4f3c974a9894ed9ba82e8a",
+    "original/textures/food_apple_01_nor_gl_1k.jpg": "c81b1e51ce7e789b65bfde2f046dcb5ba5773b5c6be3e572313be0600c51721b",
+    "original/textures/food_apple_01_rough_1k.jpg": "2e5a503af38df7b570b0e81cc9563125f0913b466e01140d4e24ea5ebdbec587"
+  }
+}

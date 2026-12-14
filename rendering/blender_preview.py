@@ -63,7 +63,7 @@ def main():
         state['scene_preparation_s']=time.perf_counter()-start
         if args.water:
             # Transmission and IOR provide a deliberately simple first water trial.
-            shader=bpy.data.materials['Opaque blue water'].node_tree.nodes['Principled BSDF']
+            shader=scene.objects['Water'].data.materials[0].node_tree.nodes['Principled BSDF']
             shader.inputs['Base Color'].default_value=(.92,.97,1.,1.)
             shader.inputs['Transmission Weight'].default_value=1.
             shader.inputs['IOR'].default_value=1.333

@@ -1,0 +1,6 @@
+{
+  "glass": {"base_color": [0.98, 0.995, 1.0], "roughness": 0.025, "transmission": 1.0, "ior": 1.5},
+  "base": {"base_color": [0.018, 0.022, 0.028], "roughness": 0.42, "transmission": 0.0, "ior": 1.45},
+  "background": [0.004, 0.006, 0.01],
+  "world_strength": 0.15
+}

@@ -1,5 +1,12 @@
 # Poly Haven apple: real-asset sampling test
 
+Rendering now uses appearance.json to match this original physical source to its
+preserved glTF, UV coordinates and three texture maps. New reconstructions copy
+the visual files alongside the physical mesh and record the source-to-body
+transform. Blender keeps the original material and packs its images into the
+saved scene. Static-apple preview stills are under outputs/apple_render_inspection/.
+The physical geometry and sampling are unchanged by this appearance profile.
+
 The detailed apple now passes inset and sampling checks with explicitly accepted
 topology changes. Its 2 mm inset loses the thin stem; 679 samples cover the retained
 inset. The original physical mesh stays unchanged, including its dimples and stem.

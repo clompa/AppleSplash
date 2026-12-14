@@ -1,0 +1,5 @@
+{
+  "water": {"base_color": [0.92, 0.97, 1.0], "roughness": 0.06, "transmission": 1.0, "ior": 1.333},
+  "solid": {"base_color": [0.65, 0.08, 0.025], "roughness": 0.3, "transmission": 0.0, "ior": 1.45},
+  "tank": {"base_color": [0.5, 0.55, 0.6], "roughness": 0.6, "transmission": 0.0, "ior": 1.45}
+}
