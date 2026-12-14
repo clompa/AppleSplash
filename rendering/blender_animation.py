@@ -59,6 +59,9 @@ def main():
     parser.add_argument('--ffmpeg',help='Explicit FFmpeg executable')
     parser.add_argument('--style',choices=['cutaway','dark_studio'],default='cutaway')
     parser.add_argument('--resolution-percentage',type=int,default=100)
+    parser.add_argument('--frame-start', type=int, default=0, help='First global movie frame, inclusive')
+    parser.add_argument('--frame-end', type=int, help='Last global movie frame, exclusive')
+    parser.add_argument('--images-only', action='store_true', help='Render PNGs for a later merge job')
     parser.add_argument('--check',action='store_true',help='Scene/mesh checks only; no images or video')
     args = parser.parse_args(sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else [])
     if args.samples < 1:
@@ -68,16 +71,22 @@ def main():
     root,out = args.sequence.resolve(),args.out.resolve()
     sequence,times = load_sequence(root)
     schedule = movie_schedule(times,args.fps)
+    end = len(schedule) if args.frame_end is None else args.frame_end
+    if not 0 <= args.frame_start < end <= len(schedule):
+        parser.error('Require 0 <= frame-start < frame-end <= movie frame count')
+    if (args.frame_start != 0 or end != len(schedule)) and not args.images_only:
+        parser.error('Partial ranges require --images-only')
     if out.is_relative_to(root):
         parser.error('Put animation output outside the input sequence directory')
     ffmpeg = shutil.which(args.ffmpeg or 'ffmpeg')
-    if not args.check and not ffmpeg:
+    if not args.check and not args.images_only and not ffmpeg:
         parser.error('FFmpeg is required on PATH for video encoding')
     out.mkdir(parents=True,exist_ok=False)
 
     # Preserve the exact sequence, source code and movie-to-physics time mapping.
     state = {'status':'creating_scene','sequence':str(root), 'fps':args.fps,
-             'samples':args.samples,'total_images':len(schedule),'completed_images':0,
+             'samples':args.samples,'total_images':end-args.frame_start,'completed_images':0,
+             'full_total_images':len(schedule), 'frame_start':args.frame_start,'frame_end':end,
              'recorded_duration_s':times[-1]-times[0], 'encoded_duration_s':len(schedule)/args.fps,
              'resolution_percentage':args.resolution_percentage,
              'style':args.style,
@@ -92,7 +101,7 @@ def main():
                 'simulation_target_s':target,'saved_time_s':times[index],
                 'mesh':sequence['frames'][index]['mesh']}
                for n,(target,index) in enumerate(schedule)]
-    (out/'frame_mapping.json').write_text(json.dumps(mapping,indent=2)+'\n')
+    (out/'frame_mapping.json').write_text(json.dumps(mapping[args.frame_start:end],indent=2)+'\n')
     try:
         # Reuse the approved scene setup once, retaining its camera, tank and lights.
         first = local_file(root,sequence['frames'][0]['mesh'])
@@ -143,7 +152,8 @@ def main():
         # remains resident; scene.frame_set() alone cannot animate external OBJ files.
         (out/'images').mkdir()
         current_index = 0
-        for number,(_,index) in enumerate(schedule):
+        for number in range(args.frame_start,end):
+            _,index = schedule[number]
             if index != current_index:
                 load_water_mesh(local_file(root,sequence['frames'][index]['mesh']),water_material)
                 if solid_material:
@@ -154,8 +164,13 @@ def main():
             state.update(status='rendering',current_image=number,current_saved_time_s=times[index])
             write_status(out,state)
             render_image(scene,out/mapping[number]['image'])
-            state['completed_images'] = number+1
+            state['completed_images'] = number-args.frame_start+1
             write_status(out,state)
+
+        if args.images_only:
+            state.update(status='rendered')
+            write_status(out,state)
+            return
 
         # Encode only after all images exist; an interrupted job keeps its PNGs.
         # Frames cover display intervals; there is no extra endpoint image.

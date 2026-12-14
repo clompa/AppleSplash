@@ -313,3 +313,24 @@ also loads the representative water/solid states without accumulating meshes.
 The earlier four-state inspection set is sparse. The movie command defaults to
 reconstructing every saved frame. All of this is offline processing of a finished
 simulation.
+
+## Render a movie in parallel batches
+
+Blender's animation driver accepts `--frame-start N --frame-end M --images-only`.
+The range is inclusive at N and exclusive at M, in global movie frame numbers.
+Each job writes its own directory, retaining global PNG numbering and timestamps.
+Use identical FPS, scene settings and code for every part. Both parts build their
+camera from the same first mesh, so splitting does not change framing.
+
+For a twelve-frame movie, render ranges `[0,6)` and `[6,12)` separately, then run:
+
+```bash
+.venv-rendering/bin/python rendering/merge_render_parts.py PART_0 PART_1 --out NEW_MERGED_DIRECTORY
+```
+
+The merger rejects incomplete, overlapping or incompatible parts, orders the PNGs
+and encodes once. It checks the resulting movie frame count and duration. It does
+not reconstruct water or simulate again. The Euler example launchers are
+`scripts/hpc/euler_render_parts.sbatch` (two array tasks, eight CPUs each) and
+`scripts/hpc/euler_merge_parts.sbatch` (two CPUs); submit the merger with an
+`afterok:ARRAY_JOB_ID` dependency. These example ranges assume twelve frames.
