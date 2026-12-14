@@ -16,9 +16,11 @@ import numpy as np
 if __package__:
     from .extrusion import extrude
     from .reconstruction import ReconstructionSettings, reconstruct
+    from .rigid_objects import recorded_objects, export_objects
 else:
     from extrusion import extrude
     from reconstruction import ReconstructionSettings, reconstruct
+    from rigid_objects import recorded_objects, export_objects
 
 
 def read_frame(records, time, mode):
@@ -39,27 +41,51 @@ def read_frame(records, time, mode):
     axes = ['x', 'y'] if mode == 'extruded_2d' else ['x', 'y', 'z']
     if not set(['id'] + axes).issubset(data.dtype.names or ()):
         raise ValueError(f'Frame needs id and coordinate columns {axes}')
-    if not np.array_equal(data['id'], np.arange(len(data))):
-        raise ValueError('Expected stable consecutive IDs starting at zero')
+    # Compaction preserves permanent IDs, so later frames can have gaps.
+    # Require finite nonnegative integers in increasing order, not row numbers.
+    ids = data['id']
+    if (not np.isfinite(ids).all() or np.any(ids < 0) or
+            np.any(ids != np.floor(ids)) or np.any(np.diff(ids) <= 0)):
+        raise ValueError('Expected strictly increasing nonnegative integer particle IDs')
     if mode == 'extruded_2d' and 'z' in data.dtype.names:
         raise ValueError('Frame already has z coordinates; use native_3d mode')
     return np.column_stack([data[a] for a in axes]), path, float(times[index])
 
 
-def reconstruct_frame(records, time, out, preset, executable=None):
+def experiment_preset(config):
+    """Derive native-3D lengths; appearance choices remain documented defaults."""
+    if type(config.get('dimension')) is not int or config['dimension'] != 3:
+        raise ValueError('Automatic reconstruction requires dimension 3; '
+                         '2D needs an explicit extrusion preset with a chosen depth')
+    spacing = config['sampling']['particle_spacing']
+    support = config['kernel']['support_radius']
+    for name, value in [('particle_spacing', spacing), ('support_radius', support)]:
+        if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
+            raise ValueError(f'Experiment {name} must be finite and positive')
+    return {'mode': 'native_3d', 'reconstruction': {
+        'particle_radius_m': spacing / 2,
+        'smoothing_length_m': support / 2,
+        'cube_size_m': spacing / 4,
+        'surface_threshold': .6,
+        'mesh_smoothing_iters': 10}}
+
+
+def reconstruct_frame(records, time, out, preset=None, executable=None):
     """Reconstruct one nearest saved state and return its provenance/mesh statistics."""
     # Validate the preparation mode and protect the source records.
+    records = Path(records).resolve()
+    config = json.loads((records/'config.json').read_text())
+    automatic = preset is None
+    preset = experiment_preset(config) if automatic else preset
     mode = preset['mode']
     if mode not in ('extruded_2d', 'native_3d'):
         raise ValueError('Mode must be extruded_2d or native_3d')
-    records = Path(records).resolve()
     out = Path(out).resolve()
     if out.is_relative_to(records):
         raise ValueError('Derived outputs must be outside simulation records')
     summary = json.loads((records/'summary.json').read_text())
     if summary['status'] != 'completed':
         raise ValueError('Select a completed run; inspect failed/running experiments separately')
-    config = json.loads((records/'config.json').read_text())
     # Read the chosen saved state; extrusion is the only 2D-specific step.
     positions, path, actual_time = read_frame(records, time, mode)
     preparation = {'mode':mode, 'source_particle_count':len(positions)}
@@ -71,6 +97,8 @@ def reconstruct_frame(records, time, out, preset, executable=None):
     elif 'extrusion' in preset:
         raise ValueError('Native 3D presets must omit extrusion settings')
     settings = ReconstructionSettings(**preset['reconstruction'])
+    objects, object_hashes = (recorded_objects(records, path, actual_time, config)
+                              if mode == 'native_3d' else ([], {}))
     # Preserve the exact inputs/settings so this mesh can be regenerated.
     manifest = {'status':'running', 'records':str(records), 'source_frame':str(path),
                 'source_sha256':{name:hashlib.sha256(p.read_bytes()).hexdigest() for name,p in
@@ -79,14 +107,40 @@ def reconstruct_frame(records, time, out, preset, executable=None):
                 'time_selection':'nearest saved frame, no interpolation', 'preparation':preparation,
                 'coordinates':'simulation XYZ [m]; Y up, Z depth; no Blender conversion',
                 'tank':config['scene']['tank'], 'preset':preset,
+                'settings_source': 'experiment_config' if automatic else 'explicit_preset',
                 'rendering_source_sha256':{name:hashlib.sha256(Path(__file__).with_name(name).read_bytes()).hexdigest()
-                    for name in ('extrusion.py', 'reconstruction.py', 'rendering_pipeline.py')}}
+                    for name in ('extrusion.py', 'reconstruction.py', 'rendering_pipeline.py',
+                                 'rigid_objects.py', 'appearance.py')}}
+    manifest['source_sha256'].update(object_hashes)
+    if mode == 'native_3d':
+        metadata_path = records/'metadata.json'
+        metadata = json.loads(metadata_path.read_text()) if metadata_path.exists() else {}
+        contact = metadata.get('rigid_contact', {})
+        thickness = contact.get('resolved_wall_thickness')
+        origin = 'metadata.rigid_contact.resolved_wall_thickness'
+        if thickness is None:
+            thickness = config.get('rigid_contact', {}).get('wall_thickness', 0)
+            origin = 'config.rigid_contact.wall_thickness'
+            if thickness == 0:
+                thickness = config['sampling']['particle_spacing']
+                origin = 'default fluid particle spacing'
+        if type(thickness) not in (int,float) or not math.isfinite(thickness) or thickness <= 0:
+            raise ValueError('Recorded tank wall thickness must resolve to a positive finite length')
+        manifest['tank_boundary'] = {'wall_thickness_m':thickness,'thickness_source':origin}
+        if metadata_path.exists():
+            manifest['source_sha256']['boundary_metadata'] = hashlib.sha256(metadata_path.read_bytes()).hexdigest()
     # Delegate geometry generation to the independent 3D reconstruction module.
     reconstruction = reconstruct(positions, settings, out, executable=executable)
     manifest.update(status='completed', reconstruction=reconstruction)
+    manifest['objects'] = export_objects(objects, out)
+    manifest['rigid_pose_convention'] = 'body COM local to simulation world; quaternion [w,x,y,z]'
     if mode == 'extruded_2d':
         volume = len(positions) * config['sampling']['particle_spacing']**2 * preparation['layer_spacing_m']
         manifest['represented_extruded_volume_m3'] = volume
+        manifest['mesh_volume_ratio'] = abs(reconstruction['mesh']['signed_volume_m3']) / volume
+    else:
+        volume = len(positions) * config['sampling']['particle_spacing']**3
+        manifest['represented_fluid_volume_m3'] = volume
         manifest['mesh_volume_ratio'] = abs(reconstruction['mesh']['signed_volume_m3']) / volume
     (out/'manifest.json').write_text(json.dumps(manifest, indent=2)+'\n')
     return manifest
@@ -123,15 +177,27 @@ def write_sequence(path, state):
     temporary.replace(path)
 
 
-def reconstruct_sequence(records, out, preset, *, start=None, end=None, stride=1, executable=None):
+def sequence_object(obj, prefix):
+    result = obj | {'mesh':str(prefix/obj['mesh'])}
+    if 'appearance' in obj:
+        a = obj['appearance']
+        result['appearance'] = a | {'visual_scene':str(prefix/a['visual_scene']),
+                                    'files':{str(prefix/name):h for name,h in a['files'].items()}}
+    return result
+
+
+def reconstruct_sequence(records, out, preset=None, *, start=None, end=None, stride=1, executable=None):
     """Write one mesh directory per saved time; never overwrite an existing sequence."""
     # Validate interval and destination before claiming a fresh output directory.
     records, out = Path(records).resolve(), Path(out).resolve()
     times = select_sequence_frames(records, start, end, stride)
+    resolved_preset = (experiment_preset(json.loads((records/'config.json').read_text()))
+                       if preset is None else preset)
     if out.is_relative_to(records):
         raise ValueError('Derived outputs must be outside simulation records')
     out.mkdir(parents=True, exist_ok=False)
-    state = {'status':'running', 'records':str(records), 'preset':preset,
+    state = {'status':'running', 'records':str(records), 'preset':resolved_preset,
+             'settings_source': 'experiment_config' if preset is None else 'explicit_preset',
              'time_selection':'actual saved times; hold between samples, no interpolation',
              'requested_frame_count':len(times), 'stride':stride, 'frames':[]}
     index = out/'sequence.json'
@@ -146,7 +212,10 @@ def reconstruct_sequence(records, out, preset, *, start=None, end=None, stride=1
             state['frames'].append({'time_s':manifest['actual_time_s'],
                                     'mesh':str(directory.relative_to(out)/'water.obj'),
                                     'particles':str(directory.relative_to(out)/'particles.vtk'),
-                                    'statistics':manifest['reconstruction']['mesh']})
+                                    'statistics':manifest['reconstruction']['mesh'],
+                                    'mesh_volume_ratio':manifest.get('mesh_volume_ratio'),
+                                    'objects': [sequence_object(obj, directory.relative_to(out))
+                                                for obj in manifest.get('objects', [])]})
             write_sequence(index, state)
             print(f'Mesh {number+1}/{len(times)}: t={time:.6f} s', flush=True)
         state['status'] = 'completed'
@@ -169,11 +238,12 @@ def main():
     parser.add_argument('--end', type=float, help='Sequence end in seconds, inclusive')
     parser.add_argument('--stride', type=int, default=1, help='Keep every Nth saved frame, plus endpoint')
     parser.add_argument('--out', type=Path, required=True, help='New output directory')
-    parser.add_argument('--preset', type=Path, default=Path(__file__).parent/'presets/extruded_2d.json')
+    parser.add_argument('--preset', type=Path,
+                        help='Explicit override; otherwise derive native-3D settings from recorded config')
     parser.add_argument('--splashsurf', help='Optional CLI executable path')
     args = parser.parse_args()
-    preset = json.loads(args.preset.read_text())
-    if set(preset) - {'mode', 'extrusion', 'reconstruction'}:
+    preset = json.loads(args.preset.read_text()) if args.preset else None
+    if preset is not None and set(preset) - {'mode', 'extrusion', 'reconstruction'}:
         raise ValueError('Unknown preset keys')
     # Sequence controls do not silently change the existing single-frame behavior.
     if args.sequence:

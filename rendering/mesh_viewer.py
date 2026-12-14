@@ -14,8 +14,10 @@ import numpy as np
 # Both direct script execution and module imports use the same OBJ reader.
 if __package__:
     from .reconstruction import read_obj
+    from .rigid_objects import world_meshes
 else:
     from reconstruction import read_obj
+    from rigid_objects import world_meshes
 
 
 def local_file(root, name):
@@ -38,6 +40,8 @@ def load_sequence(root):
     for frame in state['frames']:
         local_file(root, frame['mesh'])
         local_file(root, frame['particles'])
+        for obj in frame.get('objects', []):
+            local_file(root, obj['mesh'])
     return state, times
 
 
@@ -68,6 +72,8 @@ def tank_outline(state):
     section = [(lo[0], hi[1]), (lo[0], lo[1]), (hi[0], lo[1]), (hi[0], hi[1])]
     points = np.array([[x,y,z] for z in (z0,z1) for x,y in section])
     edges = np.array([[0,1],[1,2],[2,3],[4,5],[5,6],[6,7],[0,4],[1,5],[2,6],[3,7]])
+    if len(lo) == 3:
+        edges = np.vstack((edges, [[0,3],[4,7]]))
     return points, edges
 
 
@@ -82,8 +88,12 @@ def main():
     parser.add_argument('--frame', type=int, default=0)
     parser.add_argument('--particles', action='store_true', help='Initially show prepared particles')
     parser.add_argument('--edges', action='store_true', help='Initially show triangle edges')
+    parser.add_argument('--hide-objects', action='store_true', help='Initially hide physical rigid meshes')
+    parser.add_argument('--water-opacity', type=float, default=1., help='Water opacity from 0 to 1')
     parser.add_argument('--fit', choices=['tank','all'], default='tank')
     args = parser.parse_args()
+    if not 0 <= args.water_opacity <= 1:
+        raise ValueError('--water-opacity must be between zero and one')
     root = args.sequence.resolve()
     state, times = load_sequence(root)
     if not 0 <= args.frame < len(times):
@@ -96,7 +106,8 @@ def main():
         for frame in state['frames']:
             read_obj(local_file(root, frame['mesh']))
             read_particles(local_file(root, frame['particles']))
-        print(f'Checked {len(times)} mesh/particle pairs, t={times[0]:g} to {times[-1]:g} s')
+            world_meshes(root, frame.get('objects', []))
+        print(f'Checked {len(times)} mesh/particle/rigid frames, t={times[0]:g} to {times[-1]:g} s')
         return
 
     # Import the optional GUI only after non-graphical validation has finished.
@@ -119,22 +130,40 @@ def main():
         xyz = read_particles(local_file(root, frame['particles']))
         all_lo = np.minimum(all_lo, np.minimum(xyz.min(axis=0), frame['statistics']['bounds_m']['min']))
         all_hi = np.maximum(all_hi, np.maximum(xyz.max(axis=0), frame['statistics']['bounds_m']['max']))
+        for _, vertices, _ in world_meshes(root, frame.get('objects', [])):
+            all_lo = np.minimum(all_lo, vertices.min(axis=0))
+            all_hi = np.maximum(all_hi, vertices.max(axis=0))
     def fit_camera(which):
         low, high = (all_lo, all_hi) if which == 'all' else (points.min(axis=0), points.max(axis=0))
         center = (low+high)/2
         scale = max(float(np.max(high-low)), .01)
         ps.set_bounding_box(low, high)
-        ps.look_at(center + scale*np.array([.35,.25,1.3]), center)
+        direction = [1.53, 1.36, 2.21] if state['preparation']['mode'] == 'native_3d' else [.35,.25,1.3]
+        ps.look_at(center + scale*np.array(direction), center)
 
     # Mutable playback state lives in one small dictionary shared with the callback.
     playback = {'index':args.frame, 'playing':False, 'time':times[args.frame],
-                'speed':1., 'particles':args.particles, 'edges':args.edges, 'last_tick':time.monotonic()}
+                'speed':1., 'particles':args.particles, 'edges':args.edges,
+                'objects':not args.hide_objects, 'opacity':args.water_opacity,
+                'object_names':set(), 'last_tick':time.monotonic()}
     def display_frame(index):
         frame = state['frames'][index]
         vertices, faces = read_obj(local_file(root, frame['mesh']))
         # Topology changes: replace the named structure, not just vertex positions.
         mesh = ps.register_surface_mesh('water', vertices, faces, color=(.12,.5,.8), smooth_shade=True)
         mesh.set_edge_width(1. if playback['edges'] else 0.)
+        mesh.set_transparency(playback['opacity'])
+        names = set()
+        if playback['objects']:
+            for name, vertices, faces in world_meshes(root, frame.get('objects', [])):
+                label = 'physical object: ' + name
+                names.add(label)
+                rigid = ps.register_surface_mesh(label, vertices, faces, color=(.8,.18,.08),
+                                                 smooth_shade=True)
+                rigid.set_edge_width(1. if playback['edges'] else 0.)
+        for name in playback['object_names'] - names:
+            ps.remove_surface_mesh(name)
+        playback['object_names'] = names
         if playback['particles']:
             xyz = read_particles(local_file(root, frame['particles']))
             ps.register_point_cloud('prepared particles', xyz, radius=.002, color=(1.,.5,.05))
@@ -164,6 +193,9 @@ def main():
         # Controls expose physical time, saved-frame selection, and simple debug overlays.
         ui.TextUnformatted("Extruded 2D" if state['preparation']['mode']=='extruded_2d' else 'Native 3D')
         ui.TextUnformatted(f"Frame {playback['index']+1}/{len(times)} | saved t={times[playback['index']]:.6f} s")
+        ratio = state['frames'][playback['index']].get('mesh_volume_ratio')
+        if ratio is not None:
+            ui.TextUnformatted(f'Reconstructed / particle volume: {ratio:.4f} (visual diagnostic)')
         if ui.Button('Pause' if playback['playing'] else 'Play'):
             if playback['index'] == len(times)-1:
                 select_frame(0)
@@ -178,10 +210,14 @@ def main():
         if changed:
             select_frame(index)
         _, playback['speed'] = ui.SliderFloat('Speed',playback['speed'],.1,2.)
-        for label, key in [('Prepared particles','particles'), ('Mesh edges','edges')]:
+        for label, key in [('Prepared particles','particles'), ('Mesh edges','edges'),
+                           ('Physical objects','objects')]:
             changed, playback[key] = ui.Checkbox(label,playback[key])
             if changed:
                 display_frame(playback['index'])
+        changed, playback['opacity'] = ui.SliderFloat('Water opacity',playback['opacity'],0.,1.)
+        if changed:
+            ps.get_surface_mesh('water').set_transparency(playback['opacity'])
         if ui.Button('Fit tank'):
             fit_camera('tank')
         ui.SameLine()

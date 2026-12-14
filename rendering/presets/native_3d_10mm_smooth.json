@@ -1,0 +1,10 @@
+{
+  "mode": "native_3d",
+  "reconstruction": {
+    "particle_radius_m": 0.005,
+    "smoothing_length_m": 0.01,
+    "cube_size_m": 0.0025,
+    "surface_threshold": 0.6,
+    "mesh_smoothing_iters": 10
+  }
+}

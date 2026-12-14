@@ -76,7 +76,8 @@ class RenderingTests(unittest.TestCase):
                 with self.assertRaises(ValueError): read_frame(root, t, 'native_3d')
             with self.assertRaises(ValueError): read_frame(root, 0, 'extruded_2d')
             (root/'a.csv').write_text('id,x,y,z\n1,1,2,3\n')
-            with self.assertRaises(ValueError): read_frame(root, 0, 'native_3d')
+            # ID zero may have been removed; permanent IDs need not match row indices.
+            np.testing.assert_array_equal(read_frame(root, 0, 'native_3d')[0], [[1, 2, 3]])
             (root/'frames.csv').write_text('time,file\n0,../escape.csv\n')
             with self.assertRaises(ValueError): read_frame(root, 0, 'native_3d')
 
