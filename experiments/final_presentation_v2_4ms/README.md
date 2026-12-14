@@ -1,8 +1,11 @@
 # Physics references with a 4 ms timestep cap
 
-These eleven configs copy cases 01–11 from `experiments/final_presentation_v2/`.
-**Only `time.max_dt` changes, from 0.008 to 0.004 seconds.** The original v2 suite
-and its 8 ms performance comparisons remain unchanged.
+These eleven configs copy cases 01–11 from `experiments/final_presentation_v2/`
+at source commit `a2dca2e`. **Only `time.max_dt` changes, from 0.008 to 0.004
+seconds.** Commit `7843715`, merged while preparing this batch, independently
+changed original v2 cases 01–09 to 4 ms too. This dedicated suite retains a
+consistent set of IDs for the complete 01–11 physics batch; existing 8 ms
+performance comparisons remain available.
 
 All cases retain adaptive CFL 0.4, density/divergence warm-start weights
 [1.0, 0.5], XSPH epsilon 0.05 except case 03, density tolerance 1e-4 and divergence
