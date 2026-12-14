@@ -98,7 +98,7 @@
     "cfl": 0.4,
     "duration": 8.0,
     "initial_dt": 0.0005,
-    "max_dt": 0.008,
+    "max_dt": 0.004,
     "min_dt": 1e-06
   }
 }
