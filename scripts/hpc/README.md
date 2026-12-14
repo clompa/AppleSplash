@@ -88,3 +88,45 @@ sacct -j JOB_ID --format=JobID,JobName,State,ExitCode,Elapsed,MaxRSS
 
 Do not alter a running batch's frozen executable/configs. A later change belongs
 in a new config, batch and output folder.
+
+## Complete 8 ms suite
+
+The new configs live in `experiments/final_presentation_v2_8ms/`. There are eleven
+physics cases, three warm-start ablations and one config for the three OpenMP
+variants. The existing 4 ms long-dam pair supplies the timestep references.
+
+Prepare a fresh batch, reusing the exact tested OpenMP executable:
+
+```bash
+batch=/cluster/home/clompa/apple_splash/batches/fp2_8ms_20261214
+mkdir -p "$batch/slurm"
+sbatch --output="$batch/slurm/prepare-%j.log" \
+  scripts/hpc/euler_prepare_suite.sbatch \
+  /cluster/home/clompa/apple_splash \
+  /cluster/home/clompa/apple_splash/batches/fp2_4ms_20261214/build "$batch" \
+  /cluster/scratch/clompa/apple_splash/fp2_4ms_20261214/fp2_4ms_01_hydro_div_on/provenance.json
+```
+
+This checks the reused executable and compiled-source hashes, all fifteen
+startups, and a 0.2 s apple-dam run. After success:
+
+```bash
+python3 scripts/hpc/submit_euler_physics.py \
+  /cluster/home/clompa/apple_splash/batches/fp2_8ms_20261214 \
+  /cluster/scratch/clompa/apple_splash/fp2_8ms_20261214 \
+  --archive-root /cluster/scratch/clompa/apple_splash/fp2_8ms_20261214_archives \
+  --openmp-benchmark fp2_8ms_17_apple_dam_openmp
+```
+
+This submits fourteen independent physics/ablation jobs and one OpenMP benchmark
+job, giving seventeen recorded simulations. The benchmark builds and checks a
+true serial binary before sequentially running serial, four-thread and eight-thread
+variants on the same node. No frames are saved in the benchmark; every variant
+retains its own diagnostics, executable and provenance. Build time is excluded.
+
+The general smoke checker accepts `--suite`, `--count` and `--impact-prefix`;
+its defaults preserve the original eleven-case 4 ms workflow. The normal job
+accepts an optional archive destination. Existing 4 ms submissions still archive
+in home. The 8 ms batch explicitly places raw results **and** compressed archives
+on scratch because home headroom is limited. Retrieve those archives before the
+15-day scratch expiry; small batch logs, proofs and configs remain in home.

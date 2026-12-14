@@ -11,28 +11,41 @@ repo="${1:?repository path}"
 batch="${2:?batch directory}"
 output_root="${3:?output root}"
 experiment_id="${4:?experiment ID}"
+archive_root="${5:-$batch/archives}"
+build_variant="${6:-parallel}"
+threads="${7:-${SLURM_CPUS_PER_TASK:-8}}"
+config_id="${8:-$experiment_id}"
 cd "$repo"
 source scripts/hpc/euler_environment.sh
+export OMP_NUM_THREADS="$threads"
+
+# The serial and parallel benchmark variants share a numerical config, while
+# preserving separate binary proofs and result IDs. Normal cases use defaults.
+case "$build_variant" in
+  parallel) build="$batch/build"; proof="$batch/smoke_passed.json" ;;
+  serial) build="$batch/build-serial"; proof="$batch/serial_passed.json" ;;
+  *) printf 'Unknown build variant: %s\n' "$build_variant" >&2; exit 2 ;;
+esac
 
 # Every experiment retains its own numerical log. Copy the scheduler log into
 # the same run folder on completion, while keeping the batch's central index.
 copy_job_log() {
   if [[ -d "$output_root/$experiment_id" ]]; then
-    cp "$batch/slurm/$experiment_id-$SLURM_JOB_ID.log" \
+    cp "${APPLE_SLURM_LOG:-$batch/slurm/$experiment_id-$SLURM_JOB_ID.log}" \
        "$output_root/$experiment_id/slurm.log"
   fi
 }
 trap copy_job_log EXIT
 
 # Refuse to run a different executable/config than the successful smoke test.
-python3 - "$batch" "$experiment_id" <<'PY'
+python3 - "$batch" "$config_id" "$proof" "$build" <<'PY'
 import hashlib
 import json
 from pathlib import Path
 import sys
-batch, name = Path(sys.argv[1]), sys.argv[2]
-receipt = json.loads((batch / 'smoke_passed.json').read_text())
-assert hashlib.sha256((batch / 'build/dam_break').read_bytes()).hexdigest() == receipt['binary_sha256']
+batch, name, proof, build = Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3]), Path(sys.argv[4])
+receipt = json.loads(proof.read_text())
+assert hashlib.sha256((build / 'dam_break').read_bytes()).hexdigest() == receipt['binary_sha256']
 assert hashlib.sha256((batch / 'configs' / (name + '.json')).read_bytes()).hexdigest() == receipt['configs'][name]
 PY
 
@@ -40,8 +53,8 @@ PY
 # under outputs/<ID>, and returns only after this experiment completes.
 lscpu > "$batch/slurm/$experiment_id-hardware.txt"
 srun --ntasks=1 python3 scripts/experiment.py run "$experiment_id" \
-  --config "$batch/configs/$experiment_id.json" \
-  --build-dir "$batch/build" --output-root "$output_root" --no-build
+  --config "$batch/configs/$config_id.json" \
+  --build-dir "$build" --output-root "$output_root" --no-build
 
 # Preserve scheduler allocation and the compiler/runtime modules for comparison.
 python3 - "$output_root/$experiment_id" <<'PY'
@@ -57,11 +70,11 @@ keys = ['SLURM_JOB_ID', 'SLURM_JOB_NODELIST', 'SLURM_CPUS_PER_TASK',
 PY
 
 # Raw frames are large and scratch is temporary. Preserve a compressed complete
-# run in home storage after numerical completion; timing uses the recorder's
+# run in the selected archive location after completion; timing uses the recorder's
 # step_wall_seconds and therefore excludes this archive work.
 copy_job_log
-mkdir -p "$batch/archives"
-archive="$batch/archives/$experiment_id.tar.gz"
+mkdir -p "$archive_root"
+archive="$archive_root/$experiment_id.tar.gz"
 test ! -e "$archive"
 tar -czf "$archive.part" -C "$output_root" "$experiment_id"
 mv "$archive.part" "$archive"

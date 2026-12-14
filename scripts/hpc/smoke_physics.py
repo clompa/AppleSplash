@@ -1,4 +1,5 @@
-"""Smoke-test all 4 ms physics configs, then freeze a validated batch executable."""
+"""Smoke-test a declared config suite, then freeze its validated executable."""
+import argparse
 import hashlib
 import json
 from pathlib import Path
@@ -14,7 +15,7 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def smoke(binary, source, output, duration):
+def smoke(binary, source, output, duration, backend='OpenMP'):
     """Shorten only this test copy, preserving the production numerical controls."""
     definition = json.loads(source.read_text())
     definition['time']['duration'] = duration
@@ -34,15 +35,32 @@ def smoke(binary, source, output, duration):
     assert summary['density_nonconverged_steps'] == 0, summary
     assert summary['divergence_nonconverged_steps'] == 0, summary
     metadata = json.loads((output / 'metadata.json').read_text())
-    assert metadata['parallel']['backend'] == 'OpenMP', metadata['parallel']
+    assert metadata['parallel']['backend'] == backend, metadata['parallel']
     return summary
 
 
 def main():
     """Publish the success receipt only after every startup and impact check passes."""
-    build, batch = [Path(value).resolve() for value in sys.argv[1:]]
-    cases = sorted((ROOT / 'experiments/final_presentation_v2_4ms').glob('*.json'))
-    assert len(cases) == 11
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('build', type=Path)
+    parser.add_argument('batch', type=Path)
+    parser.add_argument('--suite', type=Path, default=ROOT / 'experiments/final_presentation_v2_4ms')
+    parser.add_argument('--count', type=int, default=11)
+    parser.add_argument('--impact-prefix', default='fp2_4ms_10_')
+    parser.add_argument('--verify-source', type=Path)
+    args = parser.parse_args()
+    build, batch = args.build.resolve(), args.batch.resolve()
+    cases = sorted(args.suite.resolve().glob('*.json'))
+    assert len(cases) == args.count
+
+    # Reusing a tested executable is safe only when its compiled project inputs
+    # still match. Presentation/HPC scripts can change without changing physics.
+    if args.verify_source:
+        provenance = json.loads(args.verify_source.read_text())
+        assert digest(build / 'dam_break') == provenance['executable_sha256']
+        for name, expected in provenance['source_sha256'].items():
+            if name == 'CMakeLists.txt' or name.startswith(('src/', 'apps/', 'cmake/')):
+                assert digest(ROOT / name) == expected, f'Compiled source changed: {name}'
     test_root = batch / 'smoke'
     test_root.mkdir()
     summaries = {}
@@ -51,7 +69,7 @@ def main():
         summaries[config.stem] = smoke(build / 'dam_break', config,
                                         test_root / config.stem, initial_dt)
         print('Startup passed:', config.stem, flush=True)
-    hardest = next(path for path in cases if path.stem.startswith('fp2_4ms_10_'))
+    hardest = next(path for path in cases if path.stem.startswith(args.impact_prefix))
     summaries['apple_impact_0p2s'] = smoke(build / 'dam_break', hardest,
                                          test_root / 'apple_impact_0p2s', 0.2)
 
