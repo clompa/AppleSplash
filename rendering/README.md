@@ -257,7 +257,10 @@ Use the directory containing config.json, frames.csv and summary.json as input
 (sometimes outputs/my_experiment/records). Native 3D reconstruction settings are
 automatic; an explicit --preset is still available, including for 2D extrusion.
 Blender is found on PATH or in the workspace portable installation; override it
-with --blender /path/to/blender. FFmpeg must be on PATH.
+with --blender /path/to/blender. FFmpeg uses PATH first, otherwise the executable
+bundled with pinned imageio-ffmpeg; --ffmpeg overrides either choice.
+--threads controls Cycles and encoder CPU threads. Its default is the Slurm CPU
+allocation (SLURM_CPUS_PER_TASK), or four threads locally.
 
 Defaults are 30 FPS, 32 Cycles samples, 75% of 1280 by 720 (960 by 540), and every
 saved simulation frame reconstructed. Set --fps, --samples and

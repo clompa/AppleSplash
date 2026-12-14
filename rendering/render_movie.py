@@ -16,6 +16,17 @@ else:
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def ffmpeg_executable(explicit=None):
+    candidate=explicit or shutil.which('ffmpeg')
+    if not candidate:
+        import imageio_ffmpeg
+        candidate=imageio_ffmpeg.get_ffmpeg_exe()
+    path=shutil.which(str(candidate))
+    if not path:
+        raise ValueError('FFmpeg executable is unavailable')
+    return str(Path(path).resolve())
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('records', type=Path)
@@ -24,6 +35,8 @@ def main():
     parser.add_argument('--preset', type=Path, help='Reconstruction override; default experiment settings')
     parser.add_argument('--fps', type=int, default=30)
     parser.add_argument('--samples', type=int, default=32)
+    parser.add_argument('--threads',type=int,help='CPU threads; default Slurm allocation or four locally')
+    parser.add_argument('--ffmpeg',help='Explicit FFmpeg binary; otherwise PATH or pinned package')
     parser.add_argument('--style', choices=['cutaway','dark_studio'], default='cutaway')
     parser.add_argument('--resolution-percentage', type=int, default=75)
     parser.add_argument('--start', type=float)
@@ -34,8 +47,14 @@ def main():
         parser.error('FPS, samples and stride must be positive; resolution percentage must be in [1,100]')
     fallback = ROOT/'.cache/blender/blender-4.5.17-linux-x64/blender'
     blender = shutil.which(args.blender) if args.blender else (shutil.which('blender') or shutil.which(str(fallback)))
-    if not blender or not shutil.which('ffmpeg'):
-        parser.error('Blender and FFmpeg are required; use --blender /path/to/blender if necessary')
+    if not blender:
+        parser.error('Blender is required; use --blender /path/to/blender')
+    ffmpeg=ffmpeg_executable(args.ffmpeg)
+    if __package__:
+        from .scene_layout import render_threads
+    else:
+        from scene_layout import render_threads
+    threads=render_threads(args.threads)
     records, out = args.records.resolve(), args.out.resolve()
     if out.is_relative_to(records):
         parser.error('Movie output must be outside the source recording')
@@ -45,7 +64,7 @@ def main():
     out.mkdir(parents=True, exist_ok=False)
     state = {'status':'reconstructing', 'records':str(records), 'fps':args.fps,
              'samples':args.samples, 'resolution_percentage':args.resolution_percentage,
-             'style':args.style}
+             'style':args.style,'threads':threads,'ffmpeg':ffmpeg}
     status = out/'movie.json'
     write_sequence(status, state)
     try:
@@ -54,7 +73,8 @@ def main():
         command = [blender, '--background', '--python-exit-code', '1', '--python',
                    str(ROOT/'rendering/blender_animation.py'), '--', str(out/'meshes'),
                    '--out', str(out/'render'), '--fps', str(args.fps), '--samples', str(args.samples),
-                   '--resolution-percentage', str(args.resolution_percentage), '--style',args.style]
+                   '--resolution-percentage', str(args.resolution_percentage), '--style',args.style,
+                   '--threads',str(threads),'--ffmpeg',ffmpeg]
         state.update(status='rendering', command=command)
         write_sequence(status, state)
         print(f'Rendering movie; progress: {out / "render/status.json"}', flush=True)

@@ -7,6 +7,7 @@ dependencies = ["numpy>=2.0,<3", "matplotlib>=3.9,<4"]
 
 [project.optional-dependencies]
 rendering = [
+    "imageio-ffmpeg==0.6.0",
     "polyscope==2.6.1",
     "pysplashsurf==0.14.1.0",
 ]

@@ -20,7 +20,7 @@ from mathutils import Vector
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from reconstruction import read_obj
 from rigid_objects import world_meshes, sha256
-from scene_layout import simulation_to_blender, native_tank_layout
+from scene_layout import simulation_to_blender, native_tank_layout, render_threads
 from blender_appearance import load_textured_object
 
 
@@ -104,7 +104,7 @@ def wall(name, center, size, surface):
     return obj
 
 
-def create_scene(frame_directory, *, samples=32, opaque_water=False, style='cutaway'):
+def create_scene(frame_directory, *, samples=32, opaque_water=False, style='cutaway', threads=None):
     """Construct a fixed tank/camera/light setup and load one recorded water state."""
     manifest = json.loads((frame_directory/'manifest.json').read_text())
     if manifest['status'] != 'completed':
@@ -188,7 +188,7 @@ def create_scene(frame_directory, *, samples=32, opaque_water=False, style='cuta
     scene.cycles.seed = 0
     scene.cycles.transmission_bounces = 12
     scene.render.threads_mode = 'FIXED'
-    scene.render.threads = 4
+    scene.render.threads = render_threads(threads)
     scene.render.resolution_x, scene.render.resolution_y = 1280,720
     scene.render.resolution_percentage = 100
     scene.render.image_settings.file_format = 'PNG'
@@ -240,6 +240,7 @@ def main():
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--render', action='store_true', help='Also render image.png after saving scene.blend')
     parser.add_argument('--samples', type=int, default=32)
+    parser.add_argument('--threads',type=int,help='CPU threads; default Slurm allocation or four locally')
     parser.add_argument('--opaque-water', action='store_true', help='Opaque diagnostic water material')
     parser.add_argument('--style',choices=['cutaway','dark_studio'],default='cutaway')
     parser.add_argument('--resolution-percentage', type=int, default=100)
@@ -262,7 +263,8 @@ def main():
                  for name in ('manifest.json','water.obj')}}
     write_status(out,state)
     try:
-        scene = create_scene(frame, samples=args.samples, opaque_water=args.opaque_water,style=args.style)
+        scene = create_scene(frame, samples=args.samples, opaque_water=args.opaque_water,style=args.style,threads=args.threads)
+        state['threads']=scene.render.threads
         scene.render.resolution_percentage = args.resolution_percentage
         resolved_materials = json.loads(scene['material_settings_json'])
         (out/'materials.json').write_text(json.dumps(resolved_materials, indent=2)+'\n')

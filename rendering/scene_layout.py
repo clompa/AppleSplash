@@ -1,5 +1,14 @@
 """Shared simulation-to-Blender basis and native tank layout, without bpy."""
 import numpy as np
+import os
+
+
+def render_threads(value=None):
+    """Use an explicit limit or the Slurm allocation, retaining four locally."""
+    count = int(os.environ.get('SLURM_CPUS_PER_TASK','4')) if value is None else value
+    if type(count) is not int or count < 1:
+        raise ValueError('Render threads must be a positive integer')
+    return count
 
 
 def simulation_to_blender(points):

@@ -130,3 +130,29 @@ accepts an optional archive destination. Existing 4 ms submissions still archive
 in home. The 8 ms batch explicitly places raw results **and** compressed archives
 on scratch because home headroom is limited. Retrieve those archives before the
 15-day scratch expiry; small batch logs, proofs and configs remain in home.
+# Isolated simulation-to-video smoke test
+
+`euler_render_smoke.sbatch` builds and runs CTest, then runs a 0.4-second copy of
+the warm-v2 apple pilot, reconstructs saved water states, renders the textured
+apple/glass tank, and encodes 12 frames at 30 FPS (960×540, 64 Cycles samples).
+It checks the PNG sizes and the encoded video's frame count, duration and size.
+The original 1.2-second experiment is unchanged. `smoke.json` records stage times
+and final acceptance results; `movie/render/status.json` reports image progress.
+
+Prepare a detached worktree pinned to a reviewed commit, an isolated locked Python
+environment with the rendering and mesh-sampling extras, and Blender 4.5.17 before
+submission. No downloads occur on compute nodes. Use a new batch directory and a
+nonexistent build directory for every attempt. Pass these absolute arguments:
+
+```text
+sbatch --output=BATCH/slurm-%j.log scripts/hpc/euler_render_smoke.sbatch \
+  WORKTREE NEW_BUILD BATCH PYTHON BLENDER EXISTING_DEPENDENCY_CHECKOUT
+```
+
+The last argument supplies only `deps/bullet3` and `deps/json` read-only. It does
+not rebuild, switch branches, change environments, or write outputs in that
+checkout. One task requests eight CPUs, 16 GiB total and one hour; stages execute
+sequentially within that allocation. Simulation provenance and copied assets are
+kept under `BATCH/simulation/smoke/`; movie artifacts are under `BATCH/movie/`.
+Scratch is suitable for these large temporary artifacts. Copy the completed MP4,
+preview PNGs and receipts to home/local storage after acceptance.

@@ -55,6 +55,8 @@ def main():
     parser.add_argument('--out',type=Path,required=True)
     parser.add_argument('--fps',type=int,default=50)
     parser.add_argument('--samples',type=int,default=32)
+    parser.add_argument('--threads',type=int)
+    parser.add_argument('--ffmpeg',help='Explicit FFmpeg executable')
     parser.add_argument('--style',choices=['cutaway','dark_studio'],default='cutaway')
     parser.add_argument('--resolution-percentage',type=int,default=100)
     parser.add_argument('--check',action='store_true',help='Scene/mesh checks only; no images or video')
@@ -68,7 +70,7 @@ def main():
     schedule = movie_schedule(times,args.fps)
     if out.is_relative_to(root):
         parser.error('Put animation output outside the input sequence directory')
-    ffmpeg = shutil.which('ffmpeg')
+    ffmpeg = shutil.which(args.ffmpeg or 'ffmpeg')
     if not args.check and not ffmpeg:
         parser.error('FFmpeg is required on PATH for video encoding')
     out.mkdir(parents=True,exist_ok=False)
@@ -94,7 +96,8 @@ def main():
     try:
         # Reuse the approved scene setup once, retaining its camera, tank and lights.
         first = local_file(root,sequence['frames'][0]['mesh'])
-        scene = create_scene(first.parent,samples=args.samples,style=args.style)
+        scene = create_scene(first.parent,samples=args.samples,style=args.style,threads=args.threads)
+        state['threads']=scene.render.threads
         scene.render.resolution_percentage = args.resolution_percentage
         state['visualization'] = scene['visualization']
         state['materials'] = json.loads(scene['material_settings_json'])
@@ -160,7 +163,8 @@ def main():
         write_status(out,state)
         subprocess.run([ffmpeg,'-n','-framerate',str(args.fps),'-start_number','0',
                         '-i',str(out/'images/frame_%06d.png'),'-frames:v',str(len(schedule)),
-                        '-c:v','libx264','-crf','18','-pix_fmt','yuv420p','-movflags','+faststart',
+                        '-c:v','libx264','-threads',str(scene.render.threads),
+                        '-crf','18','-pix_fmt','yuv420p','-movflags','+faststart',
                         '-metadata','title=Recorded SPH water - tank-focused view',
                         str(out/'video.mp4')],check=True)
         state.update(status='completed',video=str(out/'video.mp4'))
