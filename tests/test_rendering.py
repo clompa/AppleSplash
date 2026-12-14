@@ -149,13 +149,20 @@ class AnimationTimingTests(unittest.TestCase):
         from rendering.blender_animation import movie_schedule
         # Recorded CSV times have tiny integration roundoff around the movie grid.
         times = [0.,.02000000000000001,.04000000000000003]
-        self.assertEqual([i for _,i in movie_schedule(times,50)], [0,1,2])
+        self.assertEqual([i for _,i in movie_schedule(times,50)], [0,1])
 
-    def test_irregular_recordings_hold_states_and_include_final_sample(self):
+    def test_irregular_recordings_hold_states_at_display_interval_starts(self):
         from rendering.blender_animation import movie_schedule
         schedule = movie_schedule([0.,.03,.075],50)
-        self.assertEqual([i for _,i in schedule], [0,0,1,1,2])
-        self.assertEqual(schedule[-1][0], .075)
+        self.assertEqual([i for _,i in schedule], [0,0,1,1])
+        self.assertEqual(schedule[-1][0], .06)
+
+    def test_three_seconds_encodes_exactly_ninety_frames_at_thirty_fps(self):
+        from rendering.blender_animation import movie_schedule
+        schedule = movie_schedule([0., 1., 2., 3.],30)
+        self.assertEqual(len(schedule),90)
+        self.assertEqual(len(schedule)/30,3.)
+        self.assertAlmostEqual(schedule[-1][0],89/30)
         for times,fps in [([],50),([0.,0.],50),([0.,float('nan')],50),([0.,1.],0)]:
             with self.assertRaises(ValueError): movie_schedule(times,fps)
 

@@ -25,7 +25,7 @@ else:
 
 
 def movie_schedule(times, fps):
-    """Return (movie time, mesh index), holding samples and including the endpoint."""
+    """Sample display intervals at FPS, holding states without an extra end frame."""
     if type(fps) is not int or fps <= 0:
         raise ValueError('FPS must be a positive integer')
     if not times or not all(math.isfinite(t) for t in times):
@@ -33,7 +33,7 @@ def movie_schedule(times, fps):
     if any(b <= a for a,b in zip(times,times[1:])):
         raise ValueError('Timestamps must be strictly increasing')
     # Allow tiny CSV roundoff at grid-aligned times, without extrapolating motion.
-    count = math.ceil((times[-1]-times[0])*fps-1e-9)+1
+    count = max(1, math.ceil((times[-1]-times[0])*fps-1e-9))
     schedule = []
     for number in range(count):
         target = min(times[0]+number/fps,times[-1])
@@ -48,17 +48,21 @@ def main():
     import bpy
     from mathutils import Vector
     from bpy_extras.object_utils import world_to_camera_view
-    from blender_scene import create_scene, load_water_mesh, render_image, write_status
+    from blender_scene import create_scene, load_water_mesh, load_rigid_meshes, render_image, write_status
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('sequence',type=Path)
     parser.add_argument('--out',type=Path,required=True)
     parser.add_argument('--fps',type=int,default=50)
     parser.add_argument('--samples',type=int,default=32)
+    parser.add_argument('--style',choices=['cutaway','dark_studio'],default='cutaway')
+    parser.add_argument('--resolution-percentage',type=int,default=100)
     parser.add_argument('--check',action='store_true',help='Scene/mesh checks only; no images or video')
     args = parser.parse_args(sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else [])
     if args.samples < 1:
         parser.error('--samples must be positive')
+    if not 1 <= args.resolution_percentage <= 100:
+        parser.error('--resolution-percentage must be in [1,100]')
     root,out = args.sequence.resolve(),args.out.resolve()
     sequence,times = load_sequence(root)
     schedule = movie_schedule(times,args.fps)
@@ -72,6 +76,9 @@ def main():
     # Preserve the exact sequence, source code and movie-to-physics time mapping.
     state = {'status':'creating_scene','sequence':str(root), 'fps':args.fps,
              'samples':args.samples,'total_images':len(schedule),'completed_images':0,
+             'recorded_duration_s':times[-1]-times[0], 'encoded_duration_s':len(schedule)/args.fps,
+             'resolution_percentage':args.resolution_percentage,
+             'style':args.style,
              'view':'fixed tank-focused camera; escaped fluid/high splashes may be cropped',
              'visualization':'extruded 2D, opaque water, physical playback speed',
              'blender_version':bpy.app.version_string,
@@ -87,10 +94,24 @@ def main():
     try:
         # Reuse the approved scene setup once, retaining its camera, tank and lights.
         first = local_file(root,sequence['frames'][0]['mesh'])
-        scene = create_scene(first.parent,samples=args.samples)
+        scene = create_scene(first.parent,samples=args.samples,style=args.style)
+        scene.render.resolution_percentage = args.resolution_percentage
+        state['visualization'] = scene['visualization']
+        state['materials'] = json.loads(scene['material_settings_json'])
+        state['appearances'] = json.loads(scene['appearance_settings_json'])
+        if args.style=='dark_studio':
+            state['studio'] = json.loads(scene['studio_settings_json'])
+            state['wall_thickness_m'] = scene['wall_thickness_m']
+            state['view'] = scene['framing_reference']
+            (out/'studio.json').write_text(json.dumps(state['studio'],indent=2)+'\n')
+        (out/'appearances.json').write_text(json.dumps(state['appearances'],indent=2)+'\n')
+        (out/'materials.json').write_text(json.dumps(state['materials'],indent=2)+'\n')
         scene.render.fps = args.fps
         scene.frame_start,scene.frame_end = 1,len(schedule)
-        water_material = bpy.data.materials['Opaque blue water']
+        water_material = scene.objects['Water'].data.materials[0]
+        solid_material = bpy.data.materials.get('Default solid')
+        baseline_counts = (len(scene.objects), len(bpy.data.meshes))
+        bpy.ops.file.pack_all()
         bpy.ops.wm.save_as_mainfile(filepath=str(out/'scene.blend'))
 
         # The check path loads start, 0.4 s, highest-splash and final meshes. Cropped
@@ -102,7 +123,9 @@ def main():
             checks = []
             for index in selected:
                 water = load_water_mesh(local_file(root,sequence['frames'][index]['mesh']),water_material)
-                assert len(scene.objects)==6 and len(bpy.data.meshes)==4
+                if solid_material:
+                    load_rigid_meshes(root, sequence['frames'][index].get('objects', []), solid_material)
+                assert (len(scene.objects),len(bpy.data.meshes)) == baseline_counts
                 assert len(water.data.polygons)==sequence['frames'][index]['statistics']['triangles']
                 corners = [world_to_camera_view(scene,scene.camera,water.matrix_world @ Vector(c))
                            for c in water.bound_box]
@@ -120,6 +143,8 @@ def main():
         for number,(_,index) in enumerate(schedule):
             if index != current_index:
                 load_water_mesh(local_file(root,sequence['frames'][index]['mesh']),water_material)
+                if solid_material:
+                    load_rigid_meshes(root, sequence['frames'][index].get('objects', []), solid_material)
                 current_index = index
             scene.frame_set(number+1)
             scene['simulation_time_s'] = times[index]
@@ -130,13 +155,13 @@ def main():
             write_status(out,state)
 
         # Encode only after all images exist; an interrupted job keeps its PNGs.
-        # The extra endpoint image adds one movie-frame duration to the time span.
+        # Frames cover display intervals; there is no extra endpoint image.
         state['status'] = 'encoding'
         write_status(out,state)
         subprocess.run([ffmpeg,'-n','-framerate',str(args.fps),'-start_number','0',
                         '-i',str(out/'images/frame_%06d.png'),'-frames:v',str(len(schedule)),
                         '-c:v','libx264','-crf','18','-pix_fmt','yuv420p','-movflags','+faststart',
-                        '-metadata','title=Extruded 2D dam break - tank-focused view',
+                        '-metadata','title=Recorded SPH water - tank-focused view',
                         str(out/'video.mp4')],check=True)
         state.update(status='completed',video=str(out/'video.mp4'))
         write_status(out,state)
