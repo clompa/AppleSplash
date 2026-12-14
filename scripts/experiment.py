@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def named_configs():
     """Find runnable configs; reference cases own shared names such as dam_break."""
     configs = {}
-    for folder in ("reference_cases", "clompa_experiments", "3d"):
+    for folder in ("reference_cases", "clompa_experiments", "3d", "final_presentation"):
         base = ROOT / "experiments" / folder
         for path in sorted(base.rglob("*.json")):
             # Legacy inputs contain retired settings and remain an archive only.

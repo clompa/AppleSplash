@@ -1,0 +1,102 @@
+{
+  "boundaries": {
+    "inward_offset_ratio": 0.6,
+    "sample_spacing": 0.1
+  },
+  "dimension": 3,
+  "fluid": {
+    "gravity": [
+      0.0,
+      -9.81,
+      0.0
+    ],
+    "rest_density": 1000.0,
+    "xsph_epsilon": 0.05
+  },
+  "kernel": {
+    "support_radius": 0.2,
+    "type": "cubic_spline_3d"
+  },
+  "output": {
+    "frame_interval": 0.1,
+    "write_frames": false
+  },
+  "rigid_contact": {
+    "collision_margin": 0.0,
+    "enabled": true,
+    "max_solver_iterations": 64,
+    "max_substeps": 4096,
+    "restitution": 0.0,
+    "restitution_threshold": 0.05,
+    "wall_thickness": 0.0
+  },
+  "sampling": {
+    "expected_particle_count": 5120,
+    "particle_spacing": 0.1
+  },
+  "scene": {
+    "fluid_block": {
+      "max": [
+        1.6,
+        2.0,
+        1.6
+      ],
+      "min": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "initial_velocity": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "tank": {
+      "max": [
+        1.6,
+        3.0,
+        1.6
+      ],
+      "min": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    }
+  },
+  "solver": {
+    "bulk_support_threshold": 0.95,
+    "density_tolerance": 0.0001,
+    "divergence_correction": true,
+    "divergence_tolerance": 0.001,
+    "max_iterations": 2000,
+    "min_density_iterations": 2,
+    "min_divergence_iterations": 1,
+    "relaxation": 0.5,
+    "type": "dfsph",
+    "warm_start": true,
+    "warm_start_min_response": 0.001
+  },
+  "time": {
+    "adaptive": false,
+    "cfl": 0.4,
+    "duration": 2.0,
+    "initial_dt": 0.004,
+    "max_dt": 0.004,
+    "min_dt": 1e-06
+  },
+  "particle_removal": {
+    "enabled": false,
+    "min": [
+      -0.25,
+      -0.5,
+      -0.25
+    ],
+    "max": [
+      1.85,
+      3.5,
+      1.85
+    ]
+  }
+}
