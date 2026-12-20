@@ -97,9 +97,8 @@ used executable SHA-256
 `1550d5d4981053206c113aa65d18808d14c8d15304e249bfb30d98e64d909eeb`.
 This is historical provenance, not the hash of a newly rebuilt solver.
 
-Recordings and local presentation tools are not included in this config commit.
-Another agent can run the suite through `scripts/experiment.py` without the local
-slide builder, snapshot tooling or rendering changes.
+Run this suite through `scripts/experiment.py`. Each run records its resolved
+configuration, executable, assets and numerical diagnostics.
 
 Compare matching physical times, not frame indices. Hydrostatic presentation
 plots previously stopped at 4.9 s to avoid the tiny final-step artifact; raw

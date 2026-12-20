@@ -296,7 +296,91 @@ To change rendering without repeating reconstruction, use a completed mesh cache
 .cache/blender/blender-4.5.17-linux-x64/blender --background --python-exit-code 1 --python rendering/blender_animation.py -- outputs/my_movie/meshes --out outputs/my_new_render --fps 30 --samples 64 --resolution-percentage 75
 ```
 
+### Full HD export from an existing cache
+
+Keep the approved meshes and appearance and increase only the exported pixels:
+
+```bash
+.cache/blender/blender-4.5.17-linux-x64/blender --background --python-exit-code 1 --python rendering/blender_animation.py -- outputs/applesplash_contact_refined/meshes --out outputs/applesplash_full_hd --fps 30 --samples 64 --resolution 1080p --resolution-percentage 100 --style dark_studio
+```
+
+`--resolution 1080p` selects a 1920 x 1080 base; use 100% for actual Full HD.
+The existing default remains a 1280 x 720 base (`--resolution 720p`), usually
+rendered at 75% for 960 x 540. `render_movie.py` accepts the same option for new
+experiment-to-video runs. Resolution does not change the 16:9 framing or physics.
+Part manifests record actual pixel dimensions; merging rejects incompatible
+sizes and verifies the encoded movie's resolution.
+
+Euler's `euler_applesplash_hd_render.sbatch` uses eight workers, about 30 frames
+each for the eight-second movie. It reads an existing contact-corrected cache
+and retains the frozen materials/contact settings. Its companion
+`euler_applesplash_hd_merge.sbatch` validates and merges all eight parts.
+
+For a straight-on, eye-level comparison through the front glass, add
+`--camera-view front` to `blender_animation.py`. The default `studio` view is
+unchanged. The front view fits the initial tank and apple bounds at a fixed
+camera position; lights, materials and mesh geometry stay unchanged. Camera
+parameters are saved with each part and must match when merging. The HD worker
+accepts an optional sixth argument, `front`, to select this comparison view.
+
+## Optional water/solid contact preparation
+
+The apple can acquire a broad reflective rim when Splashsurf leaves a thin
+water/air cavity around its skin. An **optional visual postprocess** fits only
+nearby inward-facing water geometry to each recorded physical solid mesh.
+Water IOR stays **1.333**. Natural edge reflections remain; a persistent air
+clearance is not needed to draw a highlight around the apple.
+
+For the tested apple, `rendering/presets/apple_contact.json` uses a **0.1 mm
+visual overlap**, a full-fit band of 3 mm and a smooth fade to zero at 5 mm.
+This is a rendering setting, not collision clearance, fluid motion or an air
+simulation. Lengths are metres; this apple-scale profile is not universal.
+Positive `clearance_m` is supported for diagnostics but can restore the halo.
+
+Reprocess an existing cache without rerunning Splashsurf or the simulation:
+
+```bash
+.venv-rendering/bin/python rendering/contact.py \
+  outputs/applesplash_impact_1s_warm_v2/meshes \
+  --out outputs/applesplash_contact_refined/meshes \
+  --profile rendering/presets/apple_contact.json
+```
+
+The destination must be new and separate. It contains portable copies of the
+original meshes, particle files, appearances and poses, plus `water_contact.obj`
+for each frame. The sequence index selects the corrected meshes; frame manifests
+record the profile, original/output hashes, volume change, limited vertices and
+code hash. Raw reconstruction statistics remain intact. Blender stills and
+sequence rendering both use the selected mesh.
+
+For a new movie, add the option to the existing movie command:
+
+```bash
+.venv-rendering/bin/python rendering/render_movie.py \
+  outputs/applesplash_roomy_warm_v2_pilot_r02/records \
+  --out outputs/applesplash_contact_movie \
+  --end 1 --fps 30 --samples 64 --resolution-percentage 75 \
+  --style dark_studio --contact-profile rendering/presets/apple_contact.json
+```
+
+Native 3D physical meshes and the `mesh-sampling` extra (libigl) are required.
+Without the flag, reconstruction and rendering retain their existing behavior.
+
+The fit leaves vertices beyond the 5 mm band unchanged, so larger cavities and
+wakes are not globally filled. A nearby free surface at contact may be adjusted;
+the method cannot identify every physically legitimate thin air film. Distance
+and facing weights fade smoothly. Local displacement is reduced to avoid face
+flips, and boundary/nonmanifold edges are checked. These checks do not certify
+global intersection freedom or temporal smoothness: inspect entry, submersion,
+rise and flotation, including consecutive frames, before a long final render.
+
 ## Checks
+
+The approved final look and two eight-second production configs are documented
+in `experiments/applesplash_final/README.md`. Run
+`.venv-rendering/bin/python rendering/final_look.py` to verify the frozen hashes
+before using the prepared Euler jobs. The appearance includes the slightly
+redder apple tint [1.0, 0.76, 0.76]. Existing cached movies keep their saved tint.
 
 ```bash
 .venv-rendering/bin/python -m unittest discover -s tests -p 'test_rendering*.py' -v

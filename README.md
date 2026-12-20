@@ -1,8 +1,9 @@
-# Splash & Float: first 2D DFSPH implementation
+# AppleSplash: DFSPH fluid and rigid-body simulation
 
-A readable C++17 dam-break simulator using Eigen, with optional OpenMP particle loops. The numerical
-solver, experiment recorder, and optional Polyscope viewer are separate. This is
-an educational baseline, not an experimentally validated water solver.
+An educational C++17 implementation of 2D and 3D DFSPH fluids using Eigen and
+optional OpenMP particle loops. Akinci boundary samples couple the fluid to
+Bullet rigid bodies. The solver, experiment recorder, Polyscope visualization,
+mesh preparation and surface-rendering tools are separate modules.
 
 Walls use Akinci surface samples with effective boundary volumes (areas in 2D),
 shared by both DFSPH projections. Configurable circles and rectangles support
@@ -11,6 +12,14 @@ and tank contact; opposite DFSPH pressure impulses provide two-way coupling. Ind
 recorded hydrostatic/impact/dam-break experiments exercise this implementation.
 Known limitations include numerical dissipation, free-surface deficiency and a
 local compression peak above the regression threshold; measured results appear below.
+
+Useful entry points:
+
+- `experiments/final_presentation_v2_4ms/`: matched 3D physics comparisons.
+- `experiments/final_presentation_v2_8ms/`: timestep and performance comparisons.
+- `experiments/applesplash_final/`: standard and fine apple-drop scenes.
+- `rendering/README.md`: particle previews, surface reconstruction and videos.
+- `mesh_sampling/README.md`: physical meshes and boundary sampling.
 
 ## Named experiments
 
@@ -60,8 +69,7 @@ MILESTONE_JOBS=2 MILESTONE_PREFIX=29nov_off_repeat bash experiments/29nov_milest
 Both runners use the managed launcher, so each `outputs/<prefix>_<case>/` owns
 its frozen inputs/executable, source provenance, `status.json`, console log and
 `records/`. Derived plots go in `analysis/`. Choose a new prefix for repeat runs;
-existing outputs are never overwritten. The personal presentation workspace at
-`artifacts/29nov_progress_presentation/` is preserved locally and ignored.
+existing outputs are never overwritten.
 
 Recorded outputs, executables and personal reference documents are ignored by Git.
 A fresh clone reproduces results from the committed configs and analysis scripts;
@@ -75,7 +83,7 @@ It uses full kernel support 4 cm, boundary spacing 2 cm, inward offset 0.6 fluid
 spacings, Jacobi relaxation 0.5, and both pressure stages. XSPH stays disabled.
 These are a starting demonstration, not a calibrated reference experiment.
 
-From `/home/clompa/spaces/AppleSplash/AppleSplash_3d`:
+From the repository root:
 
 ```bash
 ./scripts/build.sh
@@ -98,8 +106,9 @@ scalar fields; tank boundary samples can be enabled separately. Live mode is not
 recorded. Replay advances saved frames per display refresh, not necessarily in
 real time. Snapshots use a simple Matplotlib 3D scatterplot with y up, a fixed tank
 view and a count of particles outside the full XYZ tank. No surface reconstruction
-or Blender stage is needed. The separate legacy `scripts/video.py` remains a 2D
-tool; this change does not extend its video export or the rendering pipeline.
+or Blender stage is needed. The legacy `scripts/video.py` exports 2D recordings.
+For native 3D particle videos, use `rendering/particle_preview.py`; reconstructed surfaces and Blender
+rendering are documented in `rendering/README.md`.
 
 ## Fixed prepared 3D mesh
 

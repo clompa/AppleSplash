@@ -100,8 +100,8 @@ Use a new managed experiment ID when rerunning a config whose output already exi
 
 ## Relation to the paper
 
-Section 4 and Figure 6 of
-`/home/clompa/spaces/AppleSplash/clompa_docs/DFSPH_paper.pdf` demonstrate several
+Section 4 and Figure 6 of Bender and Koschier (2015), listed in
+`references/papers.md`, demonstrate several
 rigid bodies dropped with different velocities into a 330,000-particle dam break,
 using Bullet and Akinci boundaries. Our single-object dam case follows that idea
 at a smaller scale. The paired sphere densities are additional controlled checks.

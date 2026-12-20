@@ -14,13 +14,11 @@ by these configs.
 
 - Bender and Koschier, *Divergence-Free Smoothed Particle Hydrodynamics* (2015):
   [author PDF](https://animation.rwth-aachen.de/media/papers/2015-SCA-DFSPH.pdf).
-- Local copy reviewed for this suite:
-  [/home/clompa/spaces/AppleSplash/clompa_docs/DFSPH_paper.pdf](/home/clompa/spaces/AppleSplash/clompa_docs/DFSPH_paper.pdf).
 - Akinci, Akinci and Teschner, *Versatile Surface Tension and Adhesion for SPH
   Fluids* (2013):
   [author PDF](https://cg.informatik.uni-freiburg.de/publications/2013_SIGGRAPHASIA_surfaceTensionAdhesion.pdf).
 
-Page numbers below refer to pages in the nine-page local DFSPH PDF. They are
+Page numbers below refer to pages in the nine-page DFSPH PDF linked above. They are
 PDF page positions, not separately printed proceedings page numbers.
 
 ## Numerical settings explicitly reported by DFSPH

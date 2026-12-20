@@ -37,4 +37,6 @@
 - [GAOT](https://camlab-ethz.github.io/GAOT/) — Geometry-aware operator transformer implementation.
 - [Neural SPH](https://github.com/tumaer/neuralsph) — Learned particle-based fluid dynamics.
 
-**Priority:** Start with Bender & Koschier (2015) and Akinci et al. (2012). Then read Akinci et al. (2013) for adhesion, and GNS → Neural SPH → GAOT for the ML extension.
+The implemented fluid solver and coupling use Bender & Koschier (2015) and
+Akinci et al. (2012). The remaining papers provide context for surface effects,
+rendering and learned fluid models.
