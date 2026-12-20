@@ -279,6 +279,12 @@ for the headless simulator.
 On Debian/Ubuntu, `libbullet-dev` provides the required `*-float64` libraries.
 Alternatively, pass `-DBULLET_SOURCE_ROOT=/path/to/bullet3` to `scripts/build.sh`
 for a Bullet 3.24 checkout; CMake builds its CPU libraries in double precision.
+For machine-local dependency paths shared by headless and viewer builds,
+`scripts/build.sh` optionally loads `build/deps/local-dependencies.cmake` as a
+CMake initial-cache file. This file is ignored by Git. Explicit command-line
+`-D` arguments take precedence. Without it, normal system dependency discovery
+is unchanged. This avoids configuring Bullet in `build/` but losing its path
+when a viewer launcher creates `build-viewer/`.
 The adapter uses Bullet's planar convex collision algorithms, XY translation and
 Z rotation. No GUI or PyBullet dependency is required.
 
@@ -776,3 +782,19 @@ uv run --locked python scripts/offset_experiment.py --out outputs/new_offset_com
 These tools measure alternative placements; they never alter production defaults.
 The chosen default was reviewed after static diagnostics and controlled dynamics.
 Reaction impulse/torque accounting and dynamic circles are subsequent milestones.
+
+## Reusing prepared water
+
+A water-only run with `output.save_water_state: true` writes `records/water_state.json`
+after successful completion without outflow. A new scene can set `scene.water_state`
+to that file (relative to its config). It loads positions and velocities, checks matching
+tank/material/resolution and rejects overlap with new solids. Time and solver histories
+start fresh; bodies use the new scene config. This is physical initial data, not a full
+simulation checkpoint, and saving alone does not establish that water is settled.
+
+See [the water-state walkthrough](operator_learning/WATER_STATE.md) for commands,
+compatibility rules and a short guide to the implementation. Existing scenes keep their
+ordinary lattice initialization when the new option is omitted.
+For dataset generation and the GAOT surrogate, see
+[operator_learning/README.md](operator_learning/README.md). It describes the code,
+external data requirements, training and evaluation commands.
