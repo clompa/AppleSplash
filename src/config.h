@@ -36,6 +36,7 @@ template <int D> struct Config {
     Box<D> tank = default_tank(), block = default_block();
     Vec<D> initial_velocity = Vec<D>::Zero(), gravity = default_gravity();
     std::vector<ObjectConfig<D>> objects; // One optional object: 2D analytic shape or 3D prepared mesh.
+    std::filesystem::path water_state; // Optional physical water input, relative to config file.
     RigidContactSettings rigid_contact; // Object-tank only; no fluid-object fallback.
     ParticleRemovalSettings<D> particle_removal; // Optional open-domain fluid cutoff.
 
@@ -84,6 +85,7 @@ template <int D> struct Config {
     // Diagnostic support classification and saved-frame cadence.
     double bulk_support_threshold = 0.95, frame_interval = 0.02;
     bool write_frames = true;
+    bool save_water_state = false; // Write final water-only state after a successful run.
 
     /**
      * @brief Read a JSON file and return validated parameters; throws on invalid input.

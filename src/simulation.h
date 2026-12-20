@@ -12,7 +12,9 @@ namespace apple {
 template <int D> class Simulation {
   public:
     /**
-     * @brief Validate parameters, sample the initial scene, and prepare SPH geometry.
+     * @brief Validate parameters, initialize water, and prepare SPH geometry.
+     * scene.water_state loads physical positions/velocities instead of sampling.
+     * Every construction starts a new clock, body state and pressure/contact history.
      */
     explicit Simulation(const Config<D> &config);
 

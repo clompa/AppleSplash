@@ -103,11 +103,20 @@ def launch(args):
         # A copied experiment has a new base directory. Resolve imported asset
         # paths against the ORIGINAL config before handing it to the simulator.
         # Recorder later freezes the verified assets inside records/ for replay.
+        # Freeze the water input before detaching, just like the executable.
+        # Its path originally belongs to the experiment file, not the run folder.
+        water_path = definition.get("scene", {}).get("water_state")
+        if water_path:
+            source = (config.parent / water_path).resolve()
+            frozen = run / "initial_water_state.json"
+            shutil.copy2(source, frozen)
+            definition["scene"]["water_state"] = str(frozen)
         mesh_objects = [obj for obj in definition.get("scene", {}).get("objects", [])
                         if obj.get("shape") == "mesh" and "asset" in obj]
         if mesh_objects:
             for obj in mesh_objects:
                 obj["asset"] = str((config.parent / obj["asset"]).resolve())
+        if mesh_objects or water_path:
             (run / "input.json").write_text(json.dumps(definition, indent=2) + "\n")
         with (run / "preparation.log").open("w") as log:
             if not args.no_build:

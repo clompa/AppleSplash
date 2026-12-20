@@ -337,13 +337,19 @@ Config<D> Config<D>::parse(const Json &input, const std::filesystem::path &base_
     // Scene bounds and initial particle motion.
     if (input.contains("scene")) {
         const auto &section = input.at("scene");
-        keys(section, {"tank", "fluid_block", "initial_velocity", "objects"});
+        keys(section, {"tank", "fluid_block", "initial_velocity", "objects", "water_state"});
         if (section.contains("tank"))
             config.tank = parse_box<D>(section.at("tank"));
         if (section.contains("fluid_block"))
             config.block = parse_box<D>(section.at("fluid_block"));
         if (section.contains("initial_velocity"))
             config.initial_velocity = parse_vector<D>(section.at("initial_velocity"));
+        if (section.contains("water_state")) {
+            const auto path = section.at("water_state").get<std::string>();
+            if (path.empty())
+                throw std::runtime_error("scene.water_state must be a nonempty path");
+            config.water_state = std::filesystem::absolute(base_directory / path).lexically_normal();
+        }
         // An omitted or empty array preserves the original tank-only scene.
         if (section.contains("objects")) {
             const auto &objects = section.at("objects");
@@ -492,9 +498,10 @@ Config<D> Config<D>::parse(const Json &input, const std::filesystem::path &base_
     // Recording cadence; diagnostics themselves are written every step.
     if (input.contains("output")) {
         const auto &section = input.at("output");
-        keys(section, {"frame_interval", "write_frames"});
+        keys(section, {"frame_interval", "write_frames", "save_water_state"});
         config.frame_interval = section.value("frame_interval", config.frame_interval);
         config.write_frames = section.value("write_frames", config.write_frames);
+        config.save_water_state = section.value("save_water_state", false);
     }
     config.validate();
     return config;
@@ -519,7 +526,7 @@ template <int D> std::size_t Config<D>::lattice_size() const {
 }
 
 template <int D> std::size_t Config<D>::particle_count() const {
-    return initial_fluid_count(*this);
+    return water_state.empty() ? initial_fluid_count(*this) : lattice_size();
 }
 
 /**
@@ -578,6 +585,7 @@ template <int D> void Config<D>::validate() const {
 
     // Physical geometry is distinct from the inward sample ring. Material density
     // sets physical mass/inertia and must not scale SPH support weights.
+    require(!save_water_state || objects.empty(), "Saving water state requires a water-only scene");
     require(objects.size() <= 1, "Only one object is supported initially");
     for (const auto &object : objects)
         validate_object(object, *this, boundary_intervals);
@@ -672,6 +680,10 @@ template <int D> Json Config<D>::json() const {
           {"cfl", cfl},
           {"adaptive", adaptive}}},
         {"output", {{"frame_interval", frame_interval}, {"write_frames", write_frames}}}};
+    if (!water_state.empty())
+        j["scene"]["water_state"] = water_state.string();
+    if (save_water_state)
+        j["output"]["save_water_state"] = true;
     // Always freeze the cutoff policy; omitted input remains explicitly disabled.
     j["particle_removal"] = {{"enabled", particle_removal.enabled},
         {"min", json_array(particle_removal.bounds.min)},

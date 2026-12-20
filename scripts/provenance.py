@@ -36,4 +36,7 @@ metadata = {"git_head": git("rev-parse", "HEAD"), "git_status": git("status", "-
             "source_sha256": hashes, "cmake": settings,
             "eigen_commit": git("rev-parse", "HEAD", cwd=settings["EIGEN_ROOT"]) if settings.get("EIGEN_ROOT") else None,
             "executable_sha256": hashlib.sha256((build / "dam_break").read_bytes()).hexdigest()}
+water_input = run / "initial_water_state.json"
+if water_input.is_file():
+    metadata["initial_water_state_sha256"] = hashlib.sha256(water_input.read_bytes()).hexdigest()
 (run / "provenance.json").write_text(json.dumps(metadata, indent=2) + "\n")

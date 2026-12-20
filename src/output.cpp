@@ -1,4 +1,5 @@
 #include "output.h"
+#include "water_state.h"
 #include "parallel.h"
 #include <limits>
 #include "rigid_geometry.h"
@@ -574,6 +575,11 @@ Recorder<D>::Recorder(const std::filesystem::path &directory, const Simulation<D
 
     // Preserve resolved parameters and build provenance alongside the trajectory.
     Json saved_config = sim.config().json();
+    if (!sim.config().water_state.empty()) {
+        // Keep the physical input beside this recording, just like mesh assets.
+        std::filesystem::copy_file(sim.config().water_state, directory_ / "initial_water_state.json");
+        saved_config["scene"]["water_state"] = "initial_water_state.json";
+    }
     if constexpr (D == 3) {
         // Freeze the used asset alongside the trajectory. Recorded relative paths
         // remain valid when replaying or moving the WHOLE recording directory.
@@ -650,6 +656,10 @@ Recorder<D>::Recorder(const std::filesystem::path &directory, const Simulation<D
                 {"mass_property_geometry", "original physical solid, not collision hull"}});
     }
     metadata["pressure_reactions_file"] = "pressure_reactions.jsonl";
+    if (!sim.config().water_state.empty()) {
+        metadata["initial_water_state_file"] = "initial_water_state.json";
+        metadata["water_state_restart"] = "positions/velocities retained; time and pressure/contact histories reset";
+    }
     metadata["particle_removal"] = sim.config().json().at("particle_removal");
     metadata["particle_removals_file"] = "particle_removals.jsonl";
     metadata["particle_id_semantics"] = "permanent increasing IDs; gaps and empty frames allowed";
@@ -867,10 +877,16 @@ template <int D> void Recorder<D>::record(const Simulation<D> &sim) {
     if (penetration > 1e-8 * sim.config().spacing)
         ++wall_failures_;
 
+    // Repeated time += dt accumulates roundoff. A constant 1e-12 tolerance was too
+    // small after ~13,000 fixed steps and delayed frames by a whole timestep.
+    // Scale only the scheduling tolerance; frame timestamps remain actual sim time.
+    const double clock_tolerance = 8 * std::numeric_limits<double>::epsilon() *
+                                   std::max(1.0, sim.time()) *
+                                   std::max(1.0, static_cast<double>(sim.step_count()));
     // Save at most one frame per step and always include the final state when enabled.
-    if (sim.config().write_frames && (sim.time() + 1e-12 >= next_frame_ || sim.finished())) {
+    if (sim.config().write_frames && (sim.time() + clock_tolerance >= next_frame_ || sim.finished())) {
         frame(sim);
-        next_frame_ = (std::floor((sim.time() + 1e-12) / sim.config().frame_interval) + 1.0) *
+        next_frame_ = (std::floor((sim.time() + clock_tolerance) / sim.config().frame_interval) + 1.0) *
                       sim.config().frame_interval;
     }
 }
@@ -949,6 +965,12 @@ template <int D> Json Recorder<D>::finish(const Simulation<D> &sim, const std::s
         j["initial_coupled_energy"] = initial_coupled_energy_;
         j["final_coupled_energy"] = last_coupled_energy_;
         j["coupled_energy_change"] = last_coupled_energy_ - initial_coupled_energy_;
+    }
+    if (valid && sim.config().save_water_state) {
+        if (sim.removed().count != 0)
+            throw std::runtime_error("Cannot save reusable water after particle removal");
+        write_water_state<D>(directory_ / "water_state.json", sim.config(), sim.particles(), sim.time());
+        j["water_state_file"] = "water_state.json";
     }
     // Replace the initial running status only when finalizing the experiment.
     std::ofstream out(directory_ / "summary.json");

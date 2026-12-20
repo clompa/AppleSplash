@@ -2,6 +2,7 @@
 #include "scene_initialization.h"
 #include "rigid_geometry.h"
 #include "timestep.h"
+#include "water_state.h"
 #include <chrono>
 #include <numeric>
 #include <stdexcept>
@@ -22,12 +23,15 @@ Simulation<D>::Simulation(const Config<D> &config)
                config.min_density_iterations, config.min_divergence_iterations,
                config.max_iterations, config.warm_start, config.warm_start_min_response}) {
 
-    // Exclude initial cells occupied by the physical solid. IDs are assigned once
-    // and survive later compaction; numerical arrays use their current indices.
-    particles_.position = sample_initial_fluid(config_);
-    particles_.velocity.assign(particles_.position.size(), config_.initial_velocity);
-    particles_.id.resize(particles_.position.size());
-    std::iota(particles_.id.begin(), particles_.id.end(), std::size_t{0});
+    if (!config_.water_state.empty()) {
+        // A new physical experiment: keep loaded velocities, but start at t=0.
+        particles_ = read_water_state<D>(config_.water_state, config_);
+    } else {
+        particles_.position = sample_initial_fluid(config_);
+        particles_.velocity.assign(particles_.position.size(), config_.initial_velocity);
+        particles_.id.resize(particles_.position.size());
+        std::iota(particles_.id.begin(), particles_.id.end(), std::size_t{0});
+    }
 
     // Seed the contact-side history and the geometry used by the first projection.
     refresh_geometry();

@@ -40,6 +40,7 @@ add_library(apple_sim
   src/rigid_geometry.cpp
   src/scene_initialization.cpp
   src/neighbors.cpp
+  src/water_state.cpp
   src/simulation.cpp
   src/particle_removal.cpp
   src/output.cpp
@@ -71,6 +72,13 @@ add_executable(boundary_profile apps/boundary_profile.cpp)
 target_link_libraries(boundary_profile PRIVATE apple_sim)
 include(CTest)
 if(BUILD_TESTING)
+  add_executable(water_state_tests tests/water_state.cpp)
+  target_link_libraries(water_state_tests PRIVATE apple_sim)
+  target_compile_definitions(water_state_tests PRIVATE APPLE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+  add_test(NAME water_state COMMAND water_state_tests)
+  add_executable(recorder_cadence_tests tests/recorder_cadence.cpp)
+  target_link_libraries(recorder_cadence_tests PRIVATE apple_sim)
+  add_test(NAME recorder_cadence COMMAND recorder_cadence_tests)
   add_executable(particle_removal_tests tests/particle_removal.cpp)
   target_link_libraries(particle_removal_tests PRIVATE apple_sim)
   add_test(NAME particle_removal COMMAND particle_removal_tests)
@@ -127,6 +135,8 @@ if(BUILD_TESTING)
   add_test(NAME three_d COMMAND three_d_tests)
   find_package(Python3 COMPONENTS Interpreter QUIET)
   if(Python3_Interpreter_FOUND)
+    add_test(NAME water_state_workflow COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_SOURCE_DIR}/tests/water_state_workflow.py" "$<TARGET_FILE:dam_break>")
     add_test(NAME experiment_workflow COMMAND "${Python3_EXECUTABLE}"
       "${CMAKE_SOURCE_DIR}/tests/experiment_workflow.py" "$<TARGET_FILE:dam_break>")
     add_test(NAME managed_experiment COMMAND "${Python3_EXECUTABLE}"
