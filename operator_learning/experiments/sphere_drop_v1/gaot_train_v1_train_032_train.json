@@ -1,0 +1,125 @@
+{
+  "dimension": 3,
+  "scene": {
+    "tank": {
+      "min": [
+        0,
+        0,
+        0
+      ],
+      "max": [
+        0.32,
+        0.4,
+        0.32
+      ]
+    },
+    "fluid_block": {
+      "min": [
+        0,
+        0,
+        0
+      ],
+      "max": [
+        0.32,
+        0.16,
+        0.32
+      ]
+    },
+    "initial_velocity": [
+      0,
+      0,
+      0
+    ],
+    "objects": [
+      {
+        "id": "sphere",
+        "shape": "mesh",
+        "asset": "../../../assets/runtime/sphere/metadata.json",
+        "motion": "dynamic",
+        "position": [
+          0.15337340350187792,
+          0.23136241226826915,
+          0.13834694959274976
+        ],
+        "orientation": [
+          1,
+          0,
+          0,
+          0
+        ],
+        "density": 900,
+        "linear_velocity": [
+          0,
+          0,
+          0
+        ],
+        "angular_velocity": [
+          0,
+          0,
+          0
+        ]
+      }
+    ],
+    "water_state": "water_states/train.json"
+  },
+  "fluid": {
+    "rest_density": 1000,
+    "gravity": [
+      0,
+      -9.81,
+      0
+    ],
+    "xsph_epsilon": 0.05
+  },
+  "sampling": {
+    "particle_spacing": 0.011428571428571429,
+    "expected_particle_count": 10976
+  },
+  "kernel": {
+    "type": "cubic_spline_3d",
+    "support_radius": 0.022857142857142857
+  },
+  "boundaries": {
+    "sample_spacing": 0.011428571428571429,
+    "inward_offset_ratio": 0.6
+  },
+  "solver": {
+    "type": "dfsph",
+    "density_tolerance": 0.0001,
+    "divergence_tolerance": 0.001,
+    "relaxation": 0.5,
+    "min_density_iterations": 2,
+    "min_divergence_iterations": 1,
+    "max_iterations": 2000,
+    "warm_start": true,
+    "divergence_correction": true,
+    "bulk_support_threshold": 0.95,
+    "warm_start_min_response": 0.001
+  },
+  "time": {
+    "duration": 8.0,
+    "initial_dt": 0.0005,
+    "min_dt": 1e-06,
+    "max_dt": 0.0005,
+    "cfl": 0.4,
+    "adaptive": false
+  },
+  "output": {
+    "frame_interval": 0.02,
+    "write_frames": true,
+    "save_water_state": false
+  },
+  "particle_removal": {
+    "enabled": true,
+    "min": [
+      -0.25,
+      -0.5,
+      -0.25
+    ],
+    "max": [
+      0.57,
+      1.0,
+      0.57
+    ]
+  }
+}

@@ -1,0 +1,6 @@
+# Minimal dependencies for the official model, not its general-purpose trainers.
+# PyTorch 2.10's Linux wheel uses CUDA 12.8; torch_scatter must match that ABI.
+torch==2.10.0
+numpy==2.4.2
+omegaconf==2.3.0
+rotary-embedding-torch==0.8.9

@@ -1,0 +1,33 @@
+{
+  "seed": 0,
+  "latent_grid": [
+    16,
+    20,
+    16
+  ],
+  "radius_m": 0.025,
+  "lifting_channels": 48,
+  "graph_width": 64,
+  "transformer_width": 128,
+  "layers": 3,
+  "learning_rate": 0.0002,
+  "weight_decay": 1e-05,
+  "gradient_clip": 1.0,
+  "water_position_loss_scale_m": 0.002857142857142857,
+  "sphere_center_loss_scale_m": 0.01,
+  "steps": 400000,
+  "validate_every": 1000,
+  "rollout_every": 10000,
+  "coordinate_mode": "current",
+  "latent_extent_m": [
+    0.32,
+    0.4,
+    0.32
+  ],
+  "geometry_cache_size": 512,
+  "time_scale_s": 4.0,
+  "stepper": "residual",
+  "warmup_steps": 1000,
+  "checkpoint_every": 10000,
+  "measure_training_pairs": true
+}
