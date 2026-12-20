@@ -21,6 +21,11 @@ def collect_parts(parts):
         if state['status'] != 'rendered' or state['completed_images'] != state['total_images']:
             raise ValueError('Every part must have finished rendering')
         settings = {key: state[key] for key in keys}
+        # Old caches used the fixed 1280x720 base and recorded only a percentage.
+        settings['resolution'] = state.get('resolution',
+            [1280*state['resolution_percentage']//100,720*state['resolution_percentage']//100])
+        settings['camera_view'] = state.get('camera_view','studio')
+        settings['camera'] = state.get('camera')
         if reference is not None and settings != reference:
             raise ValueError('Parts have different inputs or render settings')
         reference = settings
@@ -62,6 +67,13 @@ def main():
         count, seconds = imageio_ffmpeg.count_frames_and_secs(str(out/'video.mp4'))
         if count != len(frames) or abs(seconds-count/settings['fps']) > .001:
             raise ValueError('Encoded frame count or duration is incorrect')
+        reader = imageio_ffmpeg.read_frames(str(out/'video.mp4'))
+        try:
+            metadata = next(reader)
+        finally:
+            reader.close()
+        if list(metadata['size']) != settings['resolution']:
+            raise ValueError('Encoded pixel dimensions differ from the render settings')
         state.update(status='completed', frames=count, duration_s=seconds, video=str(out/'video.mp4'))
     except Exception as error:
         state.update(status='failed', error=str(error))

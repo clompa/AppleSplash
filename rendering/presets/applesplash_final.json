@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "name": "applesplash_final_v1",
+  "render": {
+    "fps": 30,
+    "samples": 64,
+    "resolution_percentage": 75,
+    "style": "dark_studio"
+  },
+  "contact_profile": "rendering/presets/apple_contact.json",
+  "appearance_profile": "assets/sources/food_apple_01/appearance.json",
+  "reconstruction": {
+    "lengths": "derived from recorded experiment config",
+    "surface_threshold": 0.6,
+    "mesh_smoothing_iters": 10
+  },
+  "note": "Approved dark studio, full glass, charcoal base, IOR 1.333, 0.1 mm visual contact overlap; slightly redder apple [1,.76,.76]. Tank-based camera adapts to recorded dimensions.",
+  "files_sha256": {
+    "rendering/materials/defaults.json": "b59921ebcec013e52aa9c8fe510ca8560a1980a9bd78ebbb18d45b092d926ecd",
+    "rendering/presets/dark_studio.json": "12167ccbd068aeb29572a15e4ac8c9b9ae7a6880d4d44135d6dca751d11be876",
+    "rendering/presets/apple_contact.json": "01b01a80938a580da451e88743256282dfeab16b22bbe2b80eacb481412744de",
+    "assets/sources/food_apple_01/appearance.json": "1e7a1a1f8a201f5674dbadd09afcb78475a24cb7d75eb22b49e213ad701b6755",
+    "rendering/blender_scene.py": "0bf9f81f885fa050091a9f9be1d8ebc05a549ffb031417971f5f022d56e15d7e",
+    "rendering/blender_studio.py": "ba0cfba33d7132451e314369bdbbf66dbf6727bed4aade2011264d18826974ce",
+    "rendering/blender_appearance.py": "8838e346d620f0eec54f6dcf8aca5ec4870a6b1fc14b62529c6d0260e36e4e26",
+    "rendering/scene_layout.py": "47759e08cc93b58ccccfd4ebd18f4e682925bec7df228891a7c97804550624f3",
+    "rendering/contact.py": "631b9ca4942fd4edc2b9748f3f706742d0b35c1f42fb4f49707bea883d150374",
+    "rendering/reconstruction.py": "ec27b8a508c89a73124e0d7266728ab93c7f9d86ba311500834774af34540958",
+    "rendering/rendering_pipeline.py": "3dc899015b26e346a3fec46598efee9f167c5eab62ba3133effcbf364180a2bc",
+    "assets/runtime/apple/metadata.json": "9745153be6ce08ef2c499653b61451c4867a90d707704243f97942c43a5b9fc3"
+  },
+  "maintenance": {
+    "previous_contact_sha256": "6b96a1885499e3114a8498540fe09f4cc5fcf0e09ec720dcfa93bd77f63d7b74",
+    "change": "Skip undefined normals without moving distant geometry; resume verified contact frames. Visual settings unchanged."
+  }
+}

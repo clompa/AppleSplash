@@ -1,7 +1,7 @@
 {
   "physical_source_sha256": "fdd8cd0ae286764120993633499f672addfb10f5b2761bd35b39b3213c25fa18",
   "visual_scene": "original/food_apple_01_1k.gltf",
-  "base_color_multiplier": [1.0, 0.8, 0.8],
+  "base_color_multiplier": [1.0, 0.76, 0.76],
   "files": {
     "original/food_apple_01_1k.gltf": "6a7dc1cda1271c8b08e36e2b9fd44371b7149cca6262c71bc36d971cdac4325f",
     "original/food_apple_01.bin": "f14ff9647fdd9f5a59ef325f94154e91f1f14cc2563cd3fb572c4fe9ce5756ca",

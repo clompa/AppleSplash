@@ -31,6 +31,16 @@ class PartTests(unittest.TestCase):
                 collect_parts(parts)
             state['samples'] = 64
             (parts[1]/'status.json').write_text(json.dumps(state))
+            for part in parts:
+                updated=json.loads((part/'status.json').read_text())
+                updated.update(resolution_percentage=100,resolution=[1920,1080])
+                (part/'status.json').write_text(json.dumps(updated))
+            settings,_=collect_parts(parts)
+            self.assertEqual(settings['resolution'],[1920,1080])
+            updated['resolution']=[1280,720]
+            (parts[1]/'status.json').write_text(json.dumps(updated))
+            with self.assertRaises(ValueError):
+                collect_parts(parts)
             (parts[1]/'images/frame_000001.png').unlink()
             with self.assertRaises(ValueError):
                 collect_parts(parts)

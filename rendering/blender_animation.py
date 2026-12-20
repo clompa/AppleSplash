@@ -42,6 +42,14 @@ def movie_schedule(times, fps):
     return schedule
 
 
+def render_dimensions(resolution, percentage):
+    """Actual exported pixel dimensions; preserve the established 720p base."""
+    bases = {'720p': (1280, 720), '1080p': (1920, 1080)}
+    if resolution not in bases or type(percentage) is not int or not 1 <= percentage <= 100:
+        raise ValueError('Need resolution 720p/1080p and integer percentage in [1,100]')
+    return [value*percentage//100 for value in bases[resolution]]
+
+
 def main():
     """Build once, change only water geometry, and retain progress after every image."""
     # Blender-only imports are intentionally isolated from movie_schedule().
@@ -58,7 +66,10 @@ def main():
     parser.add_argument('--threads',type=int)
     parser.add_argument('--ffmpeg',help='Explicit FFmpeg executable')
     parser.add_argument('--style',choices=['cutaway','dark_studio'],default='cutaway')
+    parser.add_argument('--camera-view',choices=['studio','front'],default='studio')
     parser.add_argument('--resolution-percentage',type=int,default=100)
+    parser.add_argument('--resolution', choices=['720p','1080p'], default='720p',
+                        help='Base resolution before applying --resolution-percentage')
     parser.add_argument('--frame-start', type=int, default=0, help='First global movie frame, inclusive')
     parser.add_argument('--frame-end', type=int, help='Last global movie frame, exclusive')
     parser.add_argument('--images-only', action='store_true', help='Render PNGs for a later merge job')
@@ -89,13 +100,16 @@ def main():
              'full_total_images':len(schedule), 'frame_start':args.frame_start,'frame_end':end,
              'recorded_duration_s':times[-1]-times[0], 'encoded_duration_s':len(schedule)/args.fps,
              'resolution_percentage':args.resolution_percentage,
+             'resolution_preset':args.resolution,
+             'resolution':render_dimensions(args.resolution,args.resolution_percentage),
              'style':args.style,
+             'camera_view':args.camera_view,
              'view':'fixed tank-focused camera; escaped fluid/high splashes may be cropped',
              'visualization':'extruded 2D, opaque water, physical playback speed',
              'blender_version':bpy.app.version_string,
              'sequence_sha256':hashlib.sha256((root/'sequence.json').read_bytes()).hexdigest(),
              'script_sha256':{name:hashlib.sha256(Path(__file__).with_name(name).read_bytes()).hexdigest()
-                              for name in ('blender_animation.py','blender_scene.py','reconstruction.py')}}
+                              for name in ('blender_animation.py','blender_scene.py','reconstruction.py','camera_views.py')}}
     write_status(out,state)
     mapping = [{'image':f'images/frame_{n:06d}.png','movie_time_s':n/args.fps,
                 'simulation_target_s':target,'saved_time_s':times[index],
@@ -107,8 +121,14 @@ def main():
         first = local_file(root,sequence['frames'][0]['mesh'])
         scene = create_scene(first.parent,samples=args.samples,style=args.style,threads=args.threads)
         state['threads']=scene.render.threads
+        scene.render.resolution_x,scene.render.resolution_y = render_dimensions(args.resolution,100)
         scene.render.resolution_percentage = args.resolution_percentage
+        from camera_views import apply_camera_view
+        first_manifest=json.loads((first.parent/'manifest.json').read_text())
+        state['camera']=apply_camera_view(scene,first_manifest,args.camera_view)
         state['visualization'] = scene['visualization']
+        if args.camera_view=='front':
+            scene['framing_reference']=state['camera']['description']
         state['materials'] = json.loads(scene['material_settings_json'])
         state['appearances'] = json.loads(scene['appearance_settings_json'])
         if args.style=='dark_studio':

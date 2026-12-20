@@ -145,6 +145,15 @@ class SequenceTests(unittest.TestCase):
 class AnimationTimingTests(unittest.TestCase):
     """Check movie timing independently of Blender and expensive image rendering."""
 
+    def test_export_resolution_preserves_defaults_and_supports_full_hd(self):
+        from rendering.blender_animation import render_dimensions
+        self.assertEqual(render_dimensions('720p',75),[960,540])
+        self.assertEqual(render_dimensions('1080p',100),[1920,1080])
+        self.assertEqual(render_dimensions('1080p',75),[1440,810])
+        for resolution, percentage in [('invalid',100),('1080p',0),('720p',101),('720p',True)]:
+            with self.assertRaises(ValueError):
+                render_dimensions(resolution,percentage)
+
     def test_roundoff_does_not_repeat_the_previous_fixed_rate_mesh(self):
         from rendering.blender_animation import movie_schedule
         # Recorded CSV times have tiny integration roundoff around the movie grid.

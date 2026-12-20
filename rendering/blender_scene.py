@@ -19,7 +19,7 @@ import bpy
 from mathutils import Vector
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from reconstruction import read_obj
-from rigid_objects import world_meshes, sha256
+from rigid_objects import world_meshes, sha256, local_file
 from scene_layout import simulation_to_blender, native_tank_layout, render_threads
 from blender_appearance import load_textured_object
 
@@ -129,7 +129,7 @@ def create_scene(frame_directory, *, samples=32, opaque_water=False, style='cuta
         settings['water'].update(base_color=[.035,.32,.55], roughness=.3, transmission=0.)
     water_material = configured_material('Water material' if native else 'Opaque blue water', settings['water'])
     tank_material = configured_material('Neutral tank', settings['tank'])
-    load_water_mesh(frame_directory/'water.obj', water_material)
+    load_water_mesh(local_file(frame_directory, manifest.get('render_mesh', 'water.obj')), water_material)
     if native:
         solid_material = configured_material('Default solid', settings['solid'])
         load_rigid_meshes(frame_directory, manifest.get('objects', []), solid_material)
